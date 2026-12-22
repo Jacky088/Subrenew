@@ -233,4 +233,31 @@ describe('POST /api/test-notification (WPUSH)', () => {
     expect(body.message).toContain('chat not found');
     expect(body.message).not.toContain('bot-secret');
   });
+
+  it('拒绝非法通知服务 URL，保留自建 http 地址', async () => {
+    const cookie = await loginCookie();
+    for (const url of ['ftp://example.com', 'https://user:pass@example.com', 'http://169.254.169.254/latest']) {
+      const res = await app.request(
+        '/api/config',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({ BARK_SERVER: url })
+        },
+        env
+      );
+      expect(res.status).toBe(400);
+    }
+    const ok = await app.request(
+      '/api/config',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ BARK_SERVER: 'http://192.168.1.10:8080' })
+      },
+      env
+    );
+    expect(ok.status).toBe(200);
+    expect((await getConfig(env)).BARK_SERVER).toBe('http://192.168.1.10:8080');
+  });
 });

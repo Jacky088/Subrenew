@@ -18,6 +18,8 @@
  *
  */
 
+import { withKvLock } from './kv-lock.js';
+
 const KEY_PREFIX = 'reminder_rules:';
 
 /**
@@ -174,11 +176,13 @@ export async function replaceForSubscription(env, subId, rules) {
  * @returns {Promise<ReminderRule>}
  */
 export async function addRule(env, subId, rule) {
-  const list = await listForSubscription(env, subId);
-  const normalized = normalizeRule({ ...rule, id: rule.id || makeRuleId() });
-  list.push(normalized);
-  await replaceForSubscription(env, subId, list);
-  return normalized;
+  return withKvLock(env, `rules:${subId}`, async () => {
+    const list = await listForSubscription(env, subId);
+    const normalized = normalizeRule({ ...rule, id: rule.id || makeRuleId() });
+    list.push(normalized);
+    await replaceForSubscription(env, subId, list);
+    return normalized;
+  });
 }
 
 /**
@@ -191,12 +195,14 @@ export async function addRule(env, subId, rule) {
  * @returns {Promise<ReminderRule|null>}
  */
 export async function updateRule(env, subId, ruleId, patch) {
-  const list = await listForSubscription(env, subId);
-  const idx = list.findIndex((r) => r.id === ruleId);
-  if (idx === -1) return null;
-  list[idx] = normalizeRule({ ...list[idx], ...patch, id: ruleId });
-  await replaceForSubscription(env, subId, list);
-  return list[idx];
+  return withKvLock(env, `rules:${subId}`, async () => {
+    const list = await listForSubscription(env, subId);
+    const idx = list.findIndex((r) => r.id === ruleId);
+    if (idx === -1) return null;
+    list[idx] = normalizeRule({ ...list[idx], ...patch, id: ruleId });
+    await replaceForSubscription(env, subId, list);
+    return list[idx];
+  });
 }
 
 /**
@@ -208,11 +214,13 @@ export async function updateRule(env, subId, ruleId, patch) {
  * @returns {Promise<boolean>}
  */
 export async function deleteRule(env, subId, ruleId) {
-  const list = await listForSubscription(env, subId);
-  const next = list.filter((r) => r.id !== ruleId);
-  if (next.length === list.length) return false;
-  await replaceForSubscription(env, subId, next);
-  return true;
+  return withKvLock(env, `rules:${subId}`, async () => {
+    const list = await listForSubscription(env, subId);
+    const next = list.filter((r) => r.id !== ruleId);
+    if (next.length === list.length) return false;
+    await replaceForSubscription(env, subId, next);
+    return true;
+  });
 }
 
 /**

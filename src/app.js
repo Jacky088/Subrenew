@@ -20,6 +20,7 @@ import { handleApiRequest } from './api/router.js';
 import { handleAdminRequest, handleLoginPage } from './api/admin.js';
 import { handleDebug } from './api/debug.js';
 import { getUserFromRequest } from './api/handlers/auth.js';
+import { safeErrorMessage } from './api/utils.js';
 import { ensureMigrations } from './data/migrate.js';
 
 /**
@@ -36,29 +37,31 @@ app.use('*', async (c, next) => {
   try {
     await ensureMigrations(c.env);
   } catch (err) {
-    console.error('[app] 迁移失败，回退继续处理请求:', err);
+    console.error('[app] 迁移失败，拒绝继续处理请求:', err);
+    return new Response(
+      JSON.stringify({ success: false, message: '服务正在进行数据迁移，请稍后重试' }),
+      { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+    );
   }
   await next();
   // 基础安全头（不覆盖 handler 显式设置的值）
   c.res.headers.set('X-Content-Type-Options', 'nosniff');
   c.res.headers.set('X-Frame-Options', 'DENY');
   c.res.headers.set('Referrer-Policy', 'same-origin');
-  const p = c.req.path;
-  if (p.startsWith('/api/') || p === '/debug') {
-    c.res.headers.set('Cache-Control', 'no-store');
-  }
+  // 所有页面与 API 均不缓存，避免部署后浏览器/CDN 复用旧 HTML 与旧脚本
+  c.res.headers.set('Cache-Control', 'no-store');
 });
 
 // ─────────────────────────────────────────────────────────────
 // 全局错误兜底
 // ─────────────────────────────────────────────────────────────
-app.onError((err, c) => {
+app.onError(async (err, c) => {
   console.error('[app] 未捕获异常:', err && err.stack ? err.stack : err);
-  // 统一的错误格式
+  // 统一的错误格式，异常文案经过密钥脱敏
   return c.json(
     {
       success: false,
-      message: err && err.message ? err.message : '服务异常',
+      message: await safeErrorMessage(err, c.env),
       code: 'internal_error'
     },
     500

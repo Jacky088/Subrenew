@@ -400,3 +400,60 @@ describe('调度器 - 写入日志', () => {
     expect(usd.paymentHistory[0].currency).toBe('USD');
   });
 });
+
+describe('调度器 - 按渠道去重与失败补发', () => {
+  it('部分渠道失败时仅补发失败渠道，不重复发送成功渠道', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-05-24T00:00:00.000Z'));
+    await setConfig({
+      ADMIN_USERNAME: 'admin',
+      ADMIN_PASSWORD: 'password',
+      JWT_SECRET: 'secret',
+      TIMEZONE: 'Asia/Shanghai',
+      NOTIFICATION_HOURS: ['08'],
+      ENABLED_NOTIFIERS: ['telegram', 'bark'],
+      TG_BOT_TOKEN: 'B',
+      TG_CHAT_ID: 'C',
+      BARK_DEVICE_KEY: 'D',
+      BARK_SERVER: 'https://api.day.app'
+    });
+    await subRepo.save(env, {
+      id: 's-partial',
+      name: 'Netflix',
+      isActive: true,
+      autoRenew: false,
+      expiryDate: '2026-05-31T03:00:00.000Z',
+      periodValue: 1,
+      periodUnit: 'month',
+      reminderUnit: 'day',
+      reminderValue: 7
+    });
+    await remindersRepo.replaceForSubscription(env, 's-partial', [
+      remindersRepo.normalizeRule({ type: 'before_expiry', value: 7, unit: 'days' })
+    ]);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('api.telegram.org')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response('bark down', { status: 500 });
+    });
+
+    const first = await checkExpiringSubscriptions(env);
+    expect(first.sentCount).toBe(1);
+    const keys1 = await env.SUBSCRIPTIONS_KV.list({ prefix: 'notify_dedupe:s-partial:' });
+    expect(keys1.keys.map((k) => k.name).some((k) => k.endsWith(':telegram'))).toBe(true);
+    expect(keys1.keys.map((k) => k.name).some((k) => k.endsWith(':bark'))).toBe(false);
+
+    fetchSpy.mockClear();
+    fetchSpy.mockImplementation(async () =>
+      new Response(JSON.stringify({ code: 200 }), { status: 200 })
+    );
+    // 同一小时内再次调度：只补发失败渠道 bark
+    await checkExpiringSubscriptions(env);
+    const calledUrls = fetchSpy.mock.calls.map((c) => String(c[0]));
+    expect(calledUrls.some((u) => u.includes('api.day.app'))).toBe(true);
+    expect(calledUrls.some((u) => u.includes('api.telegram.org'))).toBe(false);
+  });
+});

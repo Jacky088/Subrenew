@@ -1,6 +1,7 @@
 import { generateJWT, verifyJWT, constantTimeEqual } from '../../core/auth.js';
 import { getConfig } from '../../data/config.js';
 import { getCookieValue, parseJsonObject } from '../utils.js';
+import { withKvLock } from '../../data/kv-lock.js';
 
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_SECONDS = 300; // 5 分钟
@@ -26,10 +27,12 @@ async function checkRateLimit(env, ip) {
 
 async function recordFailedAttempt(env, ip) {
   const key = `login_attempts:${ip}`;
-  const raw = await env.SUBSCRIPTIONS_KV.get(key);
-  const attempts = (raw ? parseInt(raw, 10) : 0) + 1;
-  await env.SUBSCRIPTIONS_KV.put(key, String(attempts), { expirationTtl: LOCKOUT_SECONDS });
-  return attempts;
+  return withKvLock(env, key, async () => {
+    const raw = await env.SUBSCRIPTIONS_KV.get(key);
+    const attempts = (raw ? parseInt(raw, 10) : 0) + 1;
+    await env.SUBSCRIPTIONS_KV.put(key, String(attempts), { expirationTtl: LOCKOUT_SECONDS });
+    return attempts;
+  });
 }
 
 async function clearAttempts(env, ip) {

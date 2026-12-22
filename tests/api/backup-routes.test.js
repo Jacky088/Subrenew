@@ -213,4 +213,58 @@ describe('POST /api/restore', () => {
     );
     expect(slashRes.status).toBe(400);
   });
+
+  it('导出保留显式清空的静音规则 []，并剥离 BARK_SERVER query 密钥', async () => {
+    const cookie = await loginCookie();
+    await subRepo.save(env, {
+      id: 'muted_1',
+      name: 'Muted',
+      expiryDate: '2026-12-01T00:00:00.000Z',
+      isActive: true,
+      reminderValue: 7,
+      reminderUnit: 'day'
+    });
+    await remindersRepo.replaceForSubscription(env, 'muted_1', []);
+    await env.SUBSCRIPTIONS_KV.put('config', JSON.stringify({
+      ADMIN_USERNAME: 'admin',
+      ADMIN_PASSWORD: 'password',
+      JWT_SECRET: 'test-jwt-secret',
+      BARK_SERVER: 'https://bark.example.com/?key=topsecretkey'
+    }));
+
+    const res = await app.request('/api/backup', { headers: { Cookie: cookie } }, env);
+    expect(res.status).toBe(200);
+    const backup = await res.json();
+    expect(backup.reminderRules.muted_1).toEqual([]);
+    expect(backup.config.BARK_SERVER).toBe('https://bark.example.com');
+    expect(JSON.stringify(backup)).not.toContain('topsecretkey');
+  });
+
+  it('覆盖模式恢复会清理已移除订阅的去重键', async () => {
+    const cookie = await loginCookie();
+    await subRepo.save(env, { id: 'gone_1', name: 'Gone', expiryDate: '2026-12-01T00:00:00.000Z' });
+    await env.SUBSCRIPTIONS_KV.put('notify_dedupe:gone_1:r1:20261212:telegram', '1');
+    await env.SUBSCRIPTIONS_KV.put('notify_lastfire:gone_1:r1', '2026-12-12T00:00:00.000Z');
+
+    const res = await app.request(
+      '/api/restore',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          mode: 'replace',
+          backup: {
+            format: 'substracker-backup',
+            version: 1,
+            subscriptions: [{ id: 'keep_1', name: 'Keep', expiryDate: '2026-12-01T00:00:00.000Z' }],
+            reminderRules: {}
+          }
+        })
+      },
+      env
+    );
+    expect(res.status).toBe(200);
+    expect(await env.SUBSCRIPTIONS_KV.get('notify_dedupe:gone_1:r1:20261212:telegram')).toBeNull();
+    expect(await env.SUBSCRIPTIONS_KV.get('notify_lastfire:gone_1:r1')).toBeNull();
+  });
 });

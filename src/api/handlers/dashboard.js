@@ -20,6 +20,7 @@ import {
 } from '../../core/currency.js';
 import { getCurrentTimeInTimezone, getDaysBetween } from '../../core/time.js';
 import * as schedulerLogsRepo from '../../data/scheduler-logs.repo.js';
+import { safeErrorMessage } from '../utils.js';
 
 /**
  * 从调度日志条目提取渠道发送统计（兼容 extra.channelResults 与老结构 sendResult）。
@@ -147,7 +148,7 @@ async function handleDashboardStats(env, config) {
     return new Response(
       JSON.stringify({
         success: false,
-        message: '获取统计数据失败: ' + (error && error.message ? error.message : error)
+        message: '获取统计数据失败: ' + (await safeErrorMessage(error, env))
       }),
       { status: 500, headers: { 'Content-Type': 'application/json' } }
     );

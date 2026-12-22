@@ -185,4 +185,35 @@ describe('受保护路由鉴权', () => {
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(res.headers.get('X-Frame-Options')).toBe('DENY');
   });
+
+  it('连续 5 次失败后锁定并返回 429', async () => {
+    await seedAdmin();
+    const body = JSON.stringify({ username: 'admin', password: 'wrong' });
+    for (let i = 0; i < 4; i++) {
+      const res = await app.request(
+        '/api/login',
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body },
+        env
+      );
+      expect(res.status).toBe(200);
+      expect((await res.json()).success).toBe(false);
+    }
+    // 第 5 次失败即触发锁定，返回 429
+    const fifth = await app.request(
+      '/api/login',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body },
+      env
+    );
+    expect(fifth.status).toBe(429);
+    const locked = await app.request(
+      '/api/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'admin', password: 'password' })
+      },
+      env
+    );
+    expect(locked.status).toBe(429);
+  });
 });

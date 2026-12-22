@@ -19,8 +19,11 @@
  *
  */
 
+import { withKvLock } from './kv-lock.js';
+
 const KEY_INDEX = 'sub_index';
 const KEY_PREFIX = 'sub:';
+const INDEX_LOCK = 'sub_index';
 
 /**
  * 读取订阅 ID 列表（索引）。
@@ -108,17 +111,19 @@ export async function save(env, subscription) {
   if (!subscription || typeof subscription.id !== 'string' || subscription.id === '') {
     throw new Error('订阅缺少有效 id');
   }
-  await env.SUBSCRIPTIONS_KV.put(
-    KEY_PREFIX + subscription.id,
-    JSON.stringify(subscription)
-  );
+  return withKvLock(env, INDEX_LOCK, async () => {
+    await env.SUBSCRIPTIONS_KV.put(
+      KEY_PREFIX + subscription.id,
+      JSON.stringify(subscription)
+    );
 
-  const ids = await listIds(env);
-  if (!ids.includes(subscription.id)) {
-    ids.push(subscription.id);
-    await writeIds(env, ids);
-  }
-  return subscription;
+    const ids = await listIds(env);
+    if (!ids.includes(subscription.id)) {
+      ids.push(subscription.id);
+      await writeIds(env, ids);
+    }
+    return subscription;
+  });
 }
 
 /**
@@ -131,17 +136,19 @@ export async function save(env, subscription) {
  */
 export async function saveMany(env, subs) {
   if (!Array.isArray(subs) || subs.length === 0) return;
-  await Promise.all(
-    subs.map((s) => env.SUBSCRIPTIONS_KV.put(KEY_PREFIX + s.id, JSON.stringify(s)))
-  );
-  const idsExisting = await listIds(env);
-  const set = new Set(idsExisting);
-  for (const s of subs) {
-    if (typeof s.id === 'string') set.add(s.id);
-  }
-  if (set.size !== idsExisting.length) {
-    await writeIds(env, Array.from(set));
-  }
+  return withKvLock(env, INDEX_LOCK, async () => {
+    await Promise.all(
+      subs.map((s) => env.SUBSCRIPTIONS_KV.put(KEY_PREFIX + s.id, JSON.stringify(s)))
+    );
+    const idsExisting = await listIds(env);
+    const set = new Set(idsExisting);
+    for (const s of subs) {
+      if (typeof s.id === 'string') set.add(s.id);
+    }
+    if (set.size !== idsExisting.length) {
+      await writeIds(env, Array.from(set));
+    }
+  });
 }
 
 /**
@@ -153,21 +160,56 @@ export async function saveMany(env, subs) {
  */
 export async function deleteById(env, id) {
   if (!id) return false;
-  const before = await env.SUBSCRIPTIONS_KV.get(KEY_PREFIX + id);
-  if (!before) {
-    // 索引里可能仍有残留，顺手清掉
+  return withKvLock(env, INDEX_LOCK, async () => {
+    const before = await env.SUBSCRIPTIONS_KV.get(KEY_PREFIX + id);
+    if (!before) {
+      // 索引里可能仍有残留，顺手清掉
+      const ids = await listIds(env);
+      if (ids.includes(id)) {
+        await writeIds(env, ids.filter((x) => x !== id));
+      }
+      return false;
+    }
+    await env.SUBSCRIPTIONS_KV.delete(KEY_PREFIX + id);
     const ids = await listIds(env);
     if (ids.includes(id)) {
       await writeIds(env, ids.filter((x) => x !== id));
     }
-    return false;
-  }
-  await env.SUBSCRIPTIONS_KV.delete(KEY_PREFIX + id);
-  const ids = await listIds(env);
-  if (ids.includes(id)) {
-    await writeIds(env, ids.filter((x) => x !== id));
-  }
-  return true;
+    return true;
+  });
+}
+
+/**
+ * 合并旧版单 Key 数组到多 Key 结构（仅用于自动迁移，绝不删除已存在的新结构订阅）。
+ *
+ * 与 replaceAll 的区别：即使迁移中途失败后重试，也不会丢失迁移窗口内新建的订阅。
+ *
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ * @param {Object[]} subs
+ */
+export async function mergeFromLegacy(env, subs) {
+  const valid = Array.isArray(subs)
+    ? subs.filter((s) => s && typeof s.id === 'string' && s.id)
+    : [];
+  if (valid.length === 0) return;
+
+  return withKvLock(env, INDEX_LOCK, async () => {
+    await Promise.all(
+      valid.map((s) => env.SUBSCRIPTIONS_KV.put(KEY_PREFIX + s.id, JSON.stringify(s)))
+    );
+    const ids = await listIds(env);
+    const seen = new Set(ids);
+    const added = [];
+    for (const s of valid) {
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        added.push(s.id);
+      }
+    }
+    if (added.length > 0) {
+      await writeIds(env, [...ids, ...added]);
+    }
+  });
 }
 
 /**
@@ -179,25 +221,27 @@ export async function deleteById(env, id) {
  * @param {Object[]} subs
  */
 export async function replaceAll(env, subs) {
-  const oldIds = await listIds(env);
-  const nextSubs = Array.isArray(subs) ? subs.filter((s) => s && typeof s.id === 'string' && s.id) : [];
-  const nextIds = nextSubs.map((s) => s.id);
-  const nextIdSet = new Set(nextIds);
+  return withKvLock(env, INDEX_LOCK, async () => {
+    const oldIds = await listIds(env);
+    const nextSubs = Array.isArray(subs) ? subs.filter((s) => s && typeof s.id === 'string' && s.id) : [];
+    const nextIds = nextSubs.map((s) => s.id);
+    const nextIdSet = new Set(nextIds);
 
-  // 先写入新数据并更新索引，再清理已移除的旧 key，避免中途失败导致全量丢失
-  if (nextSubs.length > 0) {
-    await Promise.all(
-      nextSubs.map((s) =>
-        env.SUBSCRIPTIONS_KV.put(KEY_PREFIX + s.id, JSON.stringify(s))
-      )
-    );
-  }
-  await writeIds(env, nextIds);
+    // 先写入新数据并更新索引，再清理已移除的旧 key，避免中途失败导致全量丢失
+    if (nextSubs.length > 0) {
+      await Promise.all(
+        nextSubs.map((s) =>
+          env.SUBSCRIPTIONS_KV.put(KEY_PREFIX + s.id, JSON.stringify(s))
+        )
+      );
+    }
+    await writeIds(env, nextIds);
 
-  const removedIds = oldIds.filter((id) => !nextIdSet.has(id));
-  if (removedIds.length > 0) {
-    await Promise.all(
-      removedIds.map((id) => env.SUBSCRIPTIONS_KV.delete(KEY_PREFIX + id))
-    );
-  }
+    const removedIds = oldIds.filter((id) => !nextIdSet.has(id));
+    if (removedIds.length > 0) {
+      await Promise.all(
+        removedIds.map((id) => env.SUBSCRIPTIONS_KV.delete(KEY_PREFIX + id))
+      );
+    }
+  });
 }

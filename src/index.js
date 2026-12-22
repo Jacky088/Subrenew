@@ -26,7 +26,8 @@ export default {
     try {
       await ensureMigrations(env);
     } catch (err) {
-      console.error('[index] scheduled 迁移失败:', err);
+      console.error('[index] scheduled 迁移失败，本次跳过调度:', err);
+      return;
     }
     console.log(
       '[Workers] 定时任务触发',

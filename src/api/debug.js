@@ -15,7 +15,7 @@ import {
   getTimezoneOffset
 } from '../core/time.js';
 import * as schedLogs from '../data/scheduler-logs.repo.js';
-import { sanitizeNotificationHours } from './utils.js';
+import { sanitizeNotificationHours, safeErrorMessage } from './utils.js';
 
 /** 简单 HTML 转义，防止配置中的字符串污染页面 */
 function esc(value) {
@@ -132,7 +132,7 @@ async function handleDebug(request, env) {
       { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
     );
   } catch (error) {
-    return new Response(`调试页面错误: ${error && error.message ? error.message : error}`, {
+    return new Response(`调试页面错误: ${await safeErrorMessage(error, env)}`, {
       status: 500,
       headers: { 'Content-Type': 'text/plain; charset=utf-8' }
     });

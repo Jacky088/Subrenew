@@ -56,7 +56,7 @@ async function getDynamicRates(env) {
         await env.SUBSCRIPTIONS_KV.put(CACHE_KEY, JSON.stringify({
           ts: Date.now(),
           rates: newRates
-        }));
+        }), { expirationTtl: 86400 });
 
         return newRates;
       }

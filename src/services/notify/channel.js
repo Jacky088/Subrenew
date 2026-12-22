@@ -154,10 +154,12 @@ export function collectSecrets(config) {
     addSecret(config[field]);
   }
 
-  // 提取 BARK_SERVER 中内嵌的 Basic Auth 密码或自定义路径 key
-  if (typeof config.BARK_SERVER === 'string' && config.BARK_SERVER.trim()) {
+  // 提取自定义服务器 URL 中内嵌的 Basic Auth、路径 key 或 query 密钥
+  for (const field of ['BARK_SERVER', 'WEBHOOK_URL', 'GOTIFY_SERVER_URL', 'NTFY_SERVER']) {
+    const value = config[field];
+    if (typeof value !== 'string' || !value.trim()) continue;
     try {
-      const parsed = new URL(config.BARK_SERVER.trim());
+      const parsed = new URL(value.trim());
       if (parsed.password) {
         addSecret(parsed.password);
         try { addSecret(decodeURIComponent(parsed.password)); } catch { /* ignore */ }
@@ -168,6 +170,11 @@ export function collectSecrets(config) {
       if (parsed.pathname && parsed.pathname !== '/') {
         const seg = parsed.pathname.split('/').filter(Boolean)[0];
         if (seg && seg.length >= 6) addSecret(seg);
+      }
+      for (const [qKey, qVal] of parsed.searchParams.entries()) {
+        if (/key|token|secret|auth|pass|pwd/i.test(qKey) && qVal.length >= 3) {
+          addSecret(qVal);
+        }
       }
     } catch {
       /* ignore */

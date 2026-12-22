@@ -1,7 +1,7 @@
 // @ts-check
 import { getConfig } from '../../data/config.js';
 import { formatTimeInTimezone } from '../../core/time.js';
-import { parseJsonObject } from '../utils.js';
+import { parseJsonObject, safeErrorMessage } from '../utils.js';
 import { ALL_CHANNELS } from '../../services/notify/dispatch.js';
 import { redactSecrets } from '../../services/notify/channel.js';
 
@@ -223,7 +223,7 @@ async function handleTestNotification(request, env) {
     return new Response(
       JSON.stringify({
         success: false,
-        message: '测试通知失败: ' + (error && error.message ? error.message : String(error))
+        message: '测试通知失败: ' + (await safeErrorMessage(error, env))
       }),
       { status: 500, headers: { 'Content-Type': 'application/json' } }
     );

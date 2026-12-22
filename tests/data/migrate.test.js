@@ -233,4 +233,11 @@ describe('migrate.ensureMigrations（编排器）', () => {
     await ensureMigrations(env);
     expect(await env.SUBSCRIPTIONS_KV.get('migration_lock')).toBeNull();
   });
+
+  it('mergeFromLegacy 不会删除迁移窗口内已新建的订阅', async () => {
+    await subRepo.save(env, { id: 'created_during_migration', name: 'New' });
+    await subRepo.mergeFromLegacy(env, [{ id: 'legacy_1', name: 'Old' }]);
+    expect((await subRepo.listIds(env)).sort()).toEqual(['created_during_migration', 'legacy_1']);
+    expect((await subRepo.getById(env, 'created_during_migration')).name).toBe('New');
+  });
 });

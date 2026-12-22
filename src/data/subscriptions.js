@@ -73,6 +73,20 @@ function buildTimezoneDate(year, month, day, timezone) {
 
 const VALID_PERIOD_UNITS = new Set(['day', 'month', 'year']);
 
+/** 按单位分设的周期上限（均约 100 年跨度，防止无意义数值与日期溢出） */
+const PERIOD_LIMITS = /** @type {Record<'day'|'month'|'year', number>} */ ({
+  day: 36500,
+  month: 1200,
+  year: 100
+});
+const PERIOD_UNIT_LABELS = /** @type {Record<'day'|'month'|'year', string>} */ ({
+  day: '天',
+  month: '月',
+  year: '年'
+});
+/** 自动补齐/续订最多遍历的周期数（覆盖按天周期、多年逾期场景） */
+const MAX_CATCHUP_PERIODS = 40000;
+
 /**
  * 校验并归一化续订周期（未传时走 fallback，传非法值时返回 error）。
  * @param {any} rawValue
@@ -82,14 +96,6 @@ const VALID_PERIOD_UNITS = new Set(['day', 'month', 'year']);
  * @returns {{ ok: true, periodValue: number, periodUnit: 'day'|'month'|'year' } | { ok: false, message: string }}
  */
 function parsePeriod(rawValue, rawUnit, fallbackValue = 1, fallbackUnit = 'month') {
-  let periodValue = fallbackValue;
-  if (rawValue !== undefined && rawValue !== null && rawValue !== '') {
-    const n = Number(rawValue);
-    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 1000) {
-      return { ok: false, message: '周期数值必须为 1 到 1000 之间的整数' };
-    }
-    periodValue = n;
-  }
   let periodUnit = fallbackUnit;
   if (rawUnit !== undefined && rawUnit !== null && rawUnit !== '') {
     const u = String(rawUnit).trim();
@@ -98,11 +104,18 @@ function parsePeriod(rawValue, rawUnit, fallbackValue = 1, fallbackUnit = 'month
     }
     periodUnit = u;
   }
-  return {
-    ok: true,
-    periodValue,
-    periodUnit: /** @type {'day'|'month'|'year'} */ (periodUnit)
-  };
+  const unit = /** @type {'day'|'month'|'year'} */ (periodUnit);
+  const max = PERIOD_LIMITS[unit] || 1200;
+
+  let periodValue = fallbackValue;
+  if (rawValue !== undefined && rawValue !== null && rawValue !== '') {
+    const n = Number(rawValue);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > max) {
+      return { ok: false, message: `周期数值必须为 1 到 ${max} 之间的整数（单位：${PERIOD_UNIT_LABELS[unit] || unit}）` };
+    }
+    periodValue = n;
+  }
+  return { ok: true, periodValue, periodUnit: unit };
 }
 
 /**
@@ -154,16 +167,19 @@ async function getAllSubscriptions(env) {
 async function syncLegacyReminderFields(env, subId, rules) {
   try {
     const { deriveLegacyFromRules } = await import('./reminders.repo.js');
-    const existing = await subRepo.getById(env, subId);
-    if (!existing) return;
-    const legacy = deriveLegacyFromRules(rules);
-    await subRepo.save(env, {
-      ...existing,
-      reminderUnit: legacy.unit,
-      reminderValue: legacy.value,
-      reminderDays: legacy.unit === 'day' ? legacy.value : undefined,
-      reminderHours: legacy.unit === 'hour' ? legacy.value : undefined,
-      updatedAt: new Date().toISOString()
+    const { withKvLock } = await import('./kv-lock.js');
+    await withKvLock(env, `sub_data:${subId}`, async () => {
+      const existing = await subRepo.getById(env, subId);
+      if (!existing) return;
+      const legacy = deriveLegacyFromRules(rules);
+      await subRepo.save(env, {
+        ...existing,
+        reminderUnit: legacy.unit,
+        reminderValue: legacy.value,
+        reminderDays: legacy.unit === 'day' ? legacy.value : undefined,
+        reminderHours: legacy.unit === 'hour' ? legacy.value : undefined,
+        updatedAt: new Date().toISOString()
+      });
     });
   } catch (error) {
     console.error('[subscriptions] 同步 legacy 提醒字段失败:', error);
@@ -225,7 +241,7 @@ async function createSubscription(subscription, env) {
 
       if (autoRenew && hasExplicitPeriod) {
         let guard = 0;
-        while (getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && guard < 120) {
+        while (getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && guard < MAX_CATCHUP_PERIODS) {
           const prevMid = getTimezoneMidnightTimestamp(expiryDate, timezone);
           lunar = lunarBiz.addLunarPeriod(lunar, periodValue, periodUnit);
           const solar = lunar ? lunarBiz.lunar2solar(lunar) : null;
@@ -241,7 +257,7 @@ async function createSubscription(subscription, env) {
       if (autoRenew && getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && hasExplicitPeriod) {
         const endOfMonth = !!subscription.endOfMonth && !useLunar;
         let guard = 0;
-        while (getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && guard < 120) {
+        while (getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && guard < MAX_CATCHUP_PERIODS) {
           const prevMid = getTimezoneMidnightTimestamp(expiryDate, timezone);
           const nextDate = addCalendarPeriodInTimezone(
             expiryDate,
@@ -375,7 +391,7 @@ async function updateSubscription(id, subscription, env) {
       }
       if (autoRenew && getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && hasExplicitPeriod) {
         let guard = 0;
-        while (getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && guard < 120) {
+        while (getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && guard < MAX_CATCHUP_PERIODS) {
           const prevMid = getTimezoneMidnightTimestamp(expiryDate, timezone);
           lunar = lunarBiz.addLunarPeriod(lunar, periodValue, periodUnit);
           const solar = lunar ? lunarBiz.lunar2solar(lunar) : null;
@@ -394,7 +410,7 @@ async function updateSubscription(id, subscription, env) {
           : !!existing.endOfMonth && !useLunar;
       if (autoRenew && getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && hasExplicitPeriod) {
         let guard = 0;
-        while (getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && guard < 120) {
+        while (getTimezoneMidnightTimestamp(expiryDate, timezone) < todayMidnight && guard < MAX_CATCHUP_PERIODS) {
           const prevMid = getTimezoneMidnightTimestamp(expiryDate, timezone);
           const nextDate = addCalendarPeriodInTimezone(
             expiryDate,
@@ -532,8 +548,10 @@ async function deleteSubscription(id, env) {
     try {
       const remindersRepo = await import('./reminders.repo.js');
       await remindersRepo.clearForSubscription(env, id);
+      const { cleanupSubscriptionRuntimeKeys } = await import('./cleanup.js');
+      await cleanupSubscriptionRuntimeKeys(env, id);
     } catch (err) {
-      console.error('[subscriptions] 清理提醒规则失败（订阅已删除）:', err);
+      console.error('[subscriptions] 清理提醒规则/去重键失败（订阅已删除）:', err);
     }
     return { success: true };
   } catch (error) {
@@ -580,10 +598,18 @@ async function manualRenewSubscription(id, env, options = {}) {
     if (
       !Number.isFinite(periodMultiplier) ||
       !Number.isInteger(periodMultiplier) ||
-      periodMultiplier < 1 ||
-      periodMultiplier > 120
+      periodMultiplier < 1
     ) {
-      return { success: false, message: '续订周期倍数必须为 1 到 120 之间的整数' };
+      return { success: false, message: '续订周期倍数必须为不小于 1 的整数' };
+    }
+    const renewUnit = /** @type {'day'|'month'|'year'} */ (subscription.periodUnit || 'month');
+    const renewMax = PERIOD_LIMITS[renewUnit] || 1200;
+    const totalPeriodValue = (Number(subscription.periodValue) || 1) * periodMultiplier;
+    if (!Number.isFinite(totalPeriodValue) || totalPeriodValue > renewMax) {
+      return {
+        success: false,
+        message: `续订总周期超出上限（最多 ${renewMax} ${PERIOD_UNIT_LABELS[renewUnit] || renewUnit}）`
+      };
     }
     const note = options.note || '手动续订';
     const mode = subscription.subscriptionMode || 'cycle';
@@ -816,6 +842,7 @@ async function toggleSubscriptionStatus(id, isActive, env) {
 }
 
 export {
+  PERIOD_LIMITS,
   trimPaymentHistory,
   getAllSubscriptions,
   getSubscription,

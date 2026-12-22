@@ -56,7 +56,7 @@ npm run deploy:safe
 
 `deploy:safe` 会：
 
-1. `npm run setup` — 自动创建 / 绑定 KV（`SUBSCRIPTIONS_KV`）
+1. `npm run setup` — 若 `wrangler.toml` 已固定 `SUBSCRIPTIONS_KV` 的 `id`，只校验复用、绝不创建或覆盖；未固定时才自动创建 / 绑定
 2. `npm run deploy` — 部署 Worker
 
 部署成功后，终端会打印类似：
@@ -356,6 +356,7 @@ npm install
 npm test           # 单元 / 集成测试
 npm run lint
 npx wrangler dev --config wrangler.dev.toml --local
+# 远程调试务必使用 wrangler.dev.toml（主配置未设置 preview_id，避免误写生产 KV）
 # http://127.0.0.1:8787  默认 admin / password
 ```
 

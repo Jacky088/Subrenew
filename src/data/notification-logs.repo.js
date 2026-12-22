@@ -99,6 +99,49 @@ export async function writeLog(env, entry) {
 }
 
 /**
+ * 按 UTC 小时桶列出日志 key；时间窗 ≤ 7 天时避免全量扫描。
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ * @param {string|null} sinceYmdh
+ * @param {string|null} untilYmdh
+ */
+async function listLogKeys(env, sinceYmdh, untilYmdh) {
+  if (sinceYmdh && untilYmdh && sinceYmdh <= untilYmdh) {
+    const parseYmdh = (s) =>
+      Date.UTC(
+        Number(s.slice(0, 4)),
+        Number(s.slice(4, 6)) - 1,
+        Number(s.slice(6, 8)),
+        Number(s.slice(8, 10))
+      );
+    const start = parseYmdh(sinceYmdh);
+    const end = parseYmdh(untilYmdh);
+    const hours = Math.floor((end - start) / 3600000);
+    if (Number.isFinite(hours) && hours >= 0 && hours <= 168) {
+      /** @type {string[]} */
+      const all = [];
+      for (let h = start; h <= end; h += 3600000) {
+        const prefix = PREFIX + ymdhUtc(h);
+        let cursor;
+        do {
+          const res = await env.SUBSCRIPTIONS_KV.list({ prefix, cursor, limit: 1000 });
+          for (const k of res.keys) all.push(k.name);
+          cursor = res.list_complete ? undefined : res.cursor;
+        } while (cursor);
+      }
+      return all;
+    }
+  }
+  const all = [];
+  let cursor;
+  do {
+    const res = await env.SUBSCRIPTIONS_KV.list({ prefix: PREFIX, cursor, limit: 1000 });
+    for (const k of res.keys) all.push(k.name);
+    cursor = res.list_complete ? undefined : res.cursor;
+  } while (cursor && all.length < 5000);
+  return all;
+}
+
+/**
  * 查询通知日志。
  *
  * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
@@ -115,28 +158,16 @@ export async function writeLog(env, entry) {
 export async function query(env, filter = {}) {
   const limit = Math.min(500, Math.max(1, filter.limit || 100));
 
-  // KV.list 仅支持前缀，无法按多字段过滤，全部拉到内存再过滤
-  const all = [];
-  let cursor;
-  do {
-    const res = await env.SUBSCRIPTIONS_KV.list({
-      prefix: PREFIX,
-      cursor,
-      limit: 1000
-    });
-    for (const k of res.keys) all.push(k.name);
-    cursor = res.list_complete ? undefined : res.cursor;
-  } while (cursor && all.length < 5000);
-
-  // 按 key 字典序倒序 = 时间倒序（因为 ymdh 在前缀后）
-  all.sort((a, b) => b.localeCompare(a));
-
   const rawSince = filter.since ? new Date(filter.since).getTime() : NaN;
   const rawUntil = filter.until ? new Date(filter.until).getTime() : NaN;
   const sinceTs = Number.isFinite(rawSince) ? rawSince : 0;
   const untilTs = Number.isFinite(rawUntil) ? rawUntil : Number.POSITIVE_INFINITY;
   const sinceYmdh = Number.isFinite(rawSince) ? ymdhUtc(rawSince) : null;
   const untilYmdh = Number.isFinite(rawUntil) ? ymdhUtc(rawUntil) : null;
+
+  const all = await listLogKeys(env, sinceYmdh, untilYmdh);
+  // 按 key 字典序倒序 = 时间倒序（因为 ymdh 在前缀后）
+  all.sort((a, b) => b.localeCompare(a));
 
   // 在读取 KV 值前按 key 结构预过滤，显著降低 KV.get 次数
   // key 形如：notify_log:{ymdh}:{subId}:{ruleId(可能含冒号)}:{channel}:{rand}

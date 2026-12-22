@@ -45,6 +45,7 @@ export const ALL_CHANNELS = {
  * @property {string} [ruleId] 触发的提醒规则 ID（写日志用）
  * @property {Object} [metadata] 附加给 channel.send 的 metadata
  * @property {string} [logPrefix] console 日志前缀
+ * @property {string[]} [onlyChannels] 仅向指定渠道发送（用于失败渠道补发）
  */
 
 /**
@@ -62,9 +63,13 @@ export const ALL_CHANNELS = {
  * }>}
  */
 export async function dispatch(payload, config, options = {}) {
-  const enabled = Array.isArray(config.ENABLED_NOTIFIERS)
+  let enabled = Array.isArray(config.ENABLED_NOTIFIERS)
     ? [...new Set(config.ENABLED_NOTIFIERS)]
     : [];
+  if (Array.isArray(options.onlyChannels) && options.onlyChannels.length > 0) {
+    const allowed = new Set(options.onlyChannels);
+    enabled = enabled.filter((name) => allowed.has(name));
+  }
   const prefix = options.logPrefix || '[notify]';
 
   const channels = enabled

@@ -12,7 +12,7 @@
  */
 import { DEFAULT_CONFIG, getConfig, setConfig } from '../../data/config.js';
 import { isValidTimezone } from '../../core/time.js';
-import { sanitizeNotificationHours } from '../utils.js';
+import { sanitizeNotificationHours, safeErrorMessage } from '../utils.js';
 import * as subRepo from '../../data/subscriptions.repo.js';
 import * as remindersRepo from '../../data/reminders.repo.js';
 import { getCategories } from '../../data/categories.js';
@@ -53,14 +53,16 @@ function buildExportConfig(config, includeSecrets) {
     for (const key of SECRET_FIELDS) {
       if (key in out) out[key] = '';
     }
-    // 剥离 BARK_SERVER 中可能内嵌的 Basic Auth 凭证或自定义路径 key
+    // 剥离 BARK_SERVER 中可能内嵌的 Basic Auth 凭证、路径 key 或 query 密钥
     if (typeof out.BARK_SERVER === 'string' && out.BARK_SERVER.trim()) {
       try {
         const parsed = new URL(out.BARK_SERVER.trim());
-        if (parsed.username || parsed.password || (parsed.pathname && parsed.pathname !== '/')) {
+        if (parsed.username || parsed.password || (parsed.pathname && parsed.pathname !== '/') || parsed.search || parsed.hash) {
           parsed.username = '';
           parsed.password = '';
           parsed.pathname = '/';
+          parsed.search = '';
+          parsed.hash = '';
           out.BARK_SERVER = parsed.origin;
         }
       } catch {
@@ -93,10 +95,9 @@ export async function handleExportBackup(request, env) {
     const reminderRules = {};
     for (const sub of subscriptions) {
       if (!sub || !sub.id) continue;
-      let rules = await remindersRepo.listForSubscription(env, sub.id);
-      if (rules.length === 0) {
-        rules = [remindersRepo.legacyFieldToRule(sub)];
-      }
+      // 保留用户显式清空的 []（静音），仅对迁移前缺失规则的订阅回退 legacy 规则
+      const rawRules = await remindersRepo.listForSubscriptionRaw(env, sub.id);
+      const rules = rawRules !== null ? rawRules : [remindersRepo.legacyFieldToRule(sub)];
       reminderRules[sub.id] = rules;
     }
 
@@ -130,7 +131,7 @@ export async function handleExportBackup(request, env) {
   } catch (error) {
     console.error('[backup] 导出失败:', error);
     return json(
-      { success: false, message: '导出失败: ' + (error && error.message ? error.message : String(error)) },
+      { success: false, message: '导出失败: ' + (await safeErrorMessage(error, env)) },
       500
     );
   }
@@ -326,7 +327,13 @@ export async function handleImportBackup(request, env) {
     // 覆盖模式在写入新数据完成后，再清理已被移除的旧订阅提醒规则
     if (mode === 'replace') {
       const removedIds = oldIdsBeforeReplace.filter((id) => !incomingIdSet.has(id));
-      await Promise.all(removedIds.map((id) => remindersRepo.clearForSubscription(env, id)));
+      const { cleanupSubscriptionRuntimeKeys } = await import('../../data/cleanup.js');
+      await Promise.all(
+        removedIds.map(async (id) => {
+          await remindersRepo.clearForSubscription(env, id);
+          await cleanupSubscriptionRuntimeKeys(env, id);
+        })
+      );
     }
 
     // 分类
@@ -370,7 +377,7 @@ export async function handleImportBackup(request, env) {
   } catch (error) {
     console.error('[backup] 导入失败:', error);
     return json(
-      { success: false, message: '导入失败: ' + (error && error.message ? error.message : String(error)) },
+      { success: false, message: '导入失败: ' + (await safeErrorMessage(error, env)) },
       500
     );
   }

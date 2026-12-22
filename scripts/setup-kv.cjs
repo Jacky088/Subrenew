@@ -65,7 +65,25 @@ function ensureNamespace(title) {
   return found;
 }
 
+function readConfiguredKvId() {
+  const content = fs.readFileSync(WRANGLER_TOML, 'utf8');
+  const blocks = content.split(/^\[\[kv_namespaces\]\]/m).slice(1);
+  for (const block of blocks) {
+    const body = block.split(/^\[/m)[0];
+    if (!/^\s*binding\s*=\s*["']?SUBSCRIPTIONS_KV["']?\s*$/m.test(body)) continue;
+    const m = body.match(/^\s*id\s*=\s*["']([^"']+)["']\s*$/m);
+    if (m && m[1]) return m[1];
+  }
+  return null;
+}
+
 function updateWranglerToml(prodId, previewId) {
+  // 已显式固定 KV ID 时绝不改写，避免部署指向新的空命名空间
+  if (readConfiguredKvId()) {
+    console.log('[setup-kv] wrangler.toml 已固定 SUBSCRIPTIONS_KV id，跳过配置改写');
+    return;
+  }
+
   let content = fs.readFileSync(WRANGLER_TOML, 'utf8');
 
   content = content.replace(/\n# KV 命名空间配置（自动生成）[\s\S]*?(?=\n# 环境变量|\n\[vars\]|\n# 定时任务配置|\n\[triggers\]|$)/m, '\n');
@@ -85,6 +103,16 @@ function updateWranglerToml(prodId, previewId) {
 function main() {
   if (!fs.existsSync(WRANGLER_TOML)) {
     throw new Error('未找到 wrangler.toml，请在项目根目录执行');
+  }
+
+  const configuredId = readConfiguredKvId();
+  if (configuredId) {
+    const existing = listNamespaces().find(ns => ns.id === configuredId);
+    if (!existing) {
+      throw new Error(`wrangler.toml 固定的 KV ID ${configuredId} 在当前账号不存在，已中止以防指向空库`);
+    }
+    console.log(`[setup-kv] 复用已固定的 SUBSCRIPTIONS_KV: ${existing.id} (${existing.title})，不创建/不改写`);
+    return;
   }
 
   const prod = ensureNamespace(PROD_TITLE);

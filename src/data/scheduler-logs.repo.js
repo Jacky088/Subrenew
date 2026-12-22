@@ -83,7 +83,7 @@ export async function writeLog(env, entry, opts = {}) {
 export async function getRecent(env, limit = 20) {
   const safeLimit = Math.min(200, Math.max(1, Number(limit) || 20));
 
-  // KV.list 默认升序；想要倒序需要拉全后排序
+  // 调度日志 TTL 30 天、每小时 1 条，单页 1000 已覆盖全部有效日志，避免多轮全量扫描
   const allKeys = [];
   let cursor;
   do {
@@ -94,7 +94,7 @@ export async function getRecent(env, limit = 20) {
     });
     for (const k of res.keys) allKeys.push(k.name);
     cursor = res.list_complete ? undefined : res.cursor;
-  } while (cursor && allKeys.length < 5000);
+  } while (cursor && allKeys.length < 1000);
 
   allKeys.sort((a, b) => b.localeCompare(a));
   const top = allKeys.slice(0, safeLimit);

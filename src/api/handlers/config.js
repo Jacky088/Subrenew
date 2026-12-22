@@ -2,7 +2,7 @@ import { getConfig, setConfig } from '../../data/config.js';
 import { generateJWT } from '../../core/auth.js';
 import { isValidTimezone } from '../../core/time.js';
 import { buildAuthCookie } from './auth.js';
-import { generateRandomSecret, parseJsonObject, sanitizeNotificationHours } from '../utils.js';
+import { generateRandomSecret, parseJsonObject, sanitizeNotificationHours, safeErrorMessage } from '../utils.js';
 
 // 这些字段可能包含 token/密钥，绝不下发到浏览器
 const SECRET_FIELDS = [
@@ -84,6 +84,32 @@ function pickRawString(incoming, existing, key, fallback = '') {
   }
   if (incoming[key] === null) return fallback;
   return String(incoming[key]);
+}
+
+/**
+ * 校验通知服务自定义 URL，防止非 http(s) 协议、内嵌凭证及云元数据地址。
+ * 保留自建服务常用的 http 局域网地址，不改变既有功能。
+ */
+function validateEndpointUrl(value, field) {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return '';
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`无效的 URL: ${field}`);
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`${field} 仅支持 http/https 协议`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`${field} 不允许在 URL 中内嵌认证信息`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === '169.254.169.254' || host === 'metadata.google.internal' || host === '[fd00:ec2::254]') {
+    throw new Error(`${field} 不允许指向云元数据地址`);
+  }
+  return trimmed;
 }
 
 async function handleGetConfig(env) {
@@ -206,6 +232,17 @@ async function handleUpdateConfig(request, env) {
       PAYMENT_HISTORY_LIMIT: paymentHistoryLimit
     };
 
+    try {
+      for (const field of ['WEBHOOK_URL', 'BARK_SERVER', 'GOTIFY_SERVER_URL', 'NTFY_SERVER', 'WECHATBOT_WEBHOOK']) {
+        updatedConfig[field] = validateEndpointUrl(updatedConfig[field], field);
+      }
+    } catch (err) {
+      return new Response(
+        JSON.stringify({ success: false, message: err.message }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
     if (newConfig.NOTIFICATION_HOURS !== undefined) {
       updatedConfig.NOTIFICATION_HOURS = sanitizeNotificationHours(newConfig.NOTIFICATION_HOURS);
     } else if (!Array.isArray(updatedConfig.NOTIFICATION_HOURS)) {
@@ -242,7 +279,7 @@ async function handleUpdateConfig(request, env) {
   } catch (error) {
     console.error('配置保存错误:', error);
     return new Response(
-      JSON.stringify({ success: false, message: '更新配置失败: ' + error.message }),
+      JSON.stringify({ success: false, message: '更新配置失败: ' + (await safeErrorMessage(error, env)) }),
       { status: 400, headers: { 'Content-Type': 'application/json' } }
     );
   }

@@ -283,4 +283,92 @@ describe('订阅 CRUD', () => {
     expect(badDel.status).toBe(404);
     expect(await subRepo.getById(env, subscription.id)).not.toBeNull();
   });
+
+  it('周期上限按单位分别校验（天 36500 / 月 1200 / 年 100）', async () => {
+    const cookie = await loginCookie();
+    const cases = [
+      { unit: 'day', ok: 36500, bad: 36501 },
+      { unit: 'month', ok: 1200, bad: 1201 },
+      { unit: 'year', ok: 100, bad: 101 }
+    ];
+    for (const c of cases) {
+      const okRes = await app.request(
+        '/api/subscriptions',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({
+            name: 'Long' + c.unit,
+            expiryDate: '2026-12-01',
+            periodValue: c.ok,
+            periodUnit: c.unit,
+            autoRenew: false
+          })
+        },
+        env
+      );
+      expect(okRes.status).toBe(201);
+      expect((await subRepo.getById(env, (await okRes.json()).subscription.id)).periodValue).toBe(c.ok);
+
+      const badRes = await app.request(
+        '/api/subscriptions',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({
+            name: 'TooLong' + c.unit,
+            expiryDate: '2026-12-01',
+            periodValue: c.bad,
+            periodUnit: c.unit,
+            autoRenew: false
+          })
+        },
+        env
+      );
+      expect(badRes.status).toBe(400);
+      expect((await badRes.json()).message).toContain(String(c.ok));
+    }
+  });
+
+  it('手动续订按总跨度校验上限（周期值 × 倍数）', async () => {
+    const cookie = await loginCookie();
+    const create = await app.request(
+      '/api/subscriptions',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          name: 'RenewCap',
+          expiryDate: '2026-12-01',
+          periodValue: 100,
+          periodUnit: 'day',
+          autoRenew: false
+        })
+      },
+      env
+    );
+    const { subscription } = await create.json();
+    const over = await app.request(
+      `/api/subscriptions/${subscription.id}/renew`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ periodMultiplier: 366 })
+      },
+      env
+    );
+    expect(over.status).toBe(400);
+    expect((await over.json()).message).toContain('36500');
+
+    const within = await app.request(
+      `/api/subscriptions/${subscription.id}/renew`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ periodMultiplier: 365 })
+      },
+      env
+    );
+    expect(within.status).toBe(200);
+  });
 });

@@ -11,6 +11,7 @@
  * - 向后兼容 wrapper：getCurrentTimeInTimezone / convertUTCToTimezone
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { lunarCalendar, lunarBiz } from '../../src/core/lunar.js';
 import {
   MS_PER_DAY,
   MS_PER_HOUR,
@@ -363,5 +364,20 @@ describe('南半球与午夜夏令时切换日零点修正', () => {
     );
     const p = getTimezoneDateParts(next, 'UTC');
     expect({ year: p.year, month: p.month, day: p.day }).toEqual({ year: 2026, month: 7, day: 1 });
+  });
+});
+
+describe('农历互转边界', () => {
+  it('lunar2solar 反查与 solar2lunar 一致', () => {
+    const solar = { year: 2026, month: 6, day: 15 };
+    const lunar = lunarCalendar.solar2lunar(solar.year, solar.month, solar.day);
+    expect(lunar).not.toBeNull();
+    const back = lunarBiz.lunar2solar(/** @type {any} */ (lunar));
+    expect(back).toEqual(solar);
+  });
+
+  it('1900-01-31 之前的公历日期返回 null', () => {
+    expect(lunarCalendar.solar2lunar(1900, 1, 15)).toBeNull();
+    expect(lunarCalendar.solar2lunar(1900, 2, 1)).not.toBeNull();
   });
 });

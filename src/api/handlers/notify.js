@@ -1,7 +1,25 @@
 // @ts-check
 import { constantTimeEqual } from '../../core/auth.js';
 import { parseJsonObject } from '../utils.js';
+import { withKvLock } from '../../data/kv-lock.js';
 import { sendNotificationToAllChannels } from '../../services/notify/index.js';
+
+const MAX_FAILED_ATTEMPTS = 20;
+const ATTEMPT_WINDOW_SEC = 300;
+
+async function recordInvalidToken(env, request) {
+  if (!env || !env.SUBSCRIPTIONS_KV) return false;
+  const ip = (request.headers.get('CF-Connecting-IP') ||
+    (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim() ||
+    'unknown');
+  const key = `thirdparty_attempts:${ip}`;
+  return withKvLock(env, key, async () => {
+    const raw = await env.SUBSCRIPTIONS_KV.get(key);
+    const count = (raw ? parseInt(raw, 10) : 0) + 1;
+    await env.SUBSCRIPTIONS_KV.put(key, String(count), { expirationTtl: ATTEMPT_WINDOW_SEC });
+    return count >= MAX_FAILED_ATTEMPTS;
+  });
+}
 
 async function handleThirdPartyNotify(request, env, config, url) {
   const path = url.pathname.slice(4);
@@ -36,9 +54,10 @@ async function handleThirdPartyNotify(request, env, config, url) {
 
   const tokenOk = providedToken ? await constantTimeEqual(providedToken, expectedToken) : false;
   if (!tokenOk) {
+    const blocked = await recordInvalidToken(env, request);
     return new Response(
-      JSON.stringify({ message: '访问未授权，令牌无效或缺失' }),
-      { status: 401, headers: { 'Content-Type': 'application/json' } }
+      JSON.stringify({ message: blocked ? '尝试次数过多，请稍后再试' : '访问未授权，令牌无效或缺失' }),
+      { status: blocked ? 429 : 401, headers: { 'Content-Type': 'application/json' } }
     );
   }
 
@@ -103,8 +122,7 @@ async function handleThirdPartyNotify(request, env, config, url) {
           message: '发送失败：所有已启用通知渠道均发送失败',
           response: {
             errcode: 1,
-            errmsg: 'all_channels_failed',
-            channelResults: dispatchResult.channelResults
+            errmsg: 'all_channels_failed'
           }
         }),
         { status: 502, headers: { 'Content-Type': 'application/json' } }
@@ -132,7 +150,7 @@ async function handleThirdPartyNotify(request, env, config, url) {
         message: '发送失败',
         response: {
           errcode: 1,
-          errmsg: error && error.message ? error.message : String(error)
+          errmsg: 'internal_error'
         }
       }),
       { status: 500, headers: { 'Content-Type': 'application/json' } }

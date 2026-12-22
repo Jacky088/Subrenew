@@ -14,7 +14,7 @@ import { sendNotificationToAllChannels } from '../../services/notify/index.js';
 import { lunarCalendar } from '../../core/lunar.js';
 import { formatTimeInTimezone, formatTimezoneDisplay, getTimezoneDateParts } from '../../core/time.js';
 import { formatAmount } from '../../core/currency-format.js';
-import { extractTagsFromSubscriptions, parseJsonObject } from '../utils.js';
+import { extractTagsFromSubscriptions, parseJsonObject, safeErrorMessage } from '../utils.js';
 
 async function testSingleSubscriptionNotification(id, env) {
   try {
@@ -82,7 +82,7 @@ async function testSingleSubscriptionNotification(id, env) {
     return { success: true, message: `测试通知发送成功（共 ${successCount} 个渠道）` };
   } catch (error) {
     console.error('[手动测试] 发送失败:', error);
-    return { success: false, message: '发送时发生错误: ' + error.message };
+    return { success: false, message: '发送时发生错误: ' + (await safeErrorMessage(error, env)) };
   }
 }
 
@@ -96,15 +96,14 @@ async function handleSubscriptions(request, env, path) {
     }
 
     if (method === 'POST') {
-      let subscription;
-      try {
-        subscription = await request.json();
-      } catch {
+      const parsedBody = await parseJsonObject(request);
+      if (!parsedBody.ok) {
         return new Response(
           JSON.stringify({ success: false, message: '请求体不是合法 JSON' }),
           { status: 400, headers: { 'Content-Type': 'application/json' } }
         );
       }
+      const subscription = parsedBody.data;
       const result = await createSubscription(subscription, env);
       // 创建成功后写入提醒规则，并同步 legacy 提醒字段（列表展示依赖）
       if (result.success && result.subscription) {
@@ -206,15 +205,14 @@ async function handleSubscriptions(request, env, path) {
     }
 
     if (method === 'PUT') {
-      let subscription;
-      try {
-        subscription = await request.json();
-      } catch {
+      const parsedBody = await parseJsonObject(request);
+      if (!parsedBody.ok) {
         return new Response(
           JSON.stringify({ success: false, message: '请求体不是合法 JSON' }),
           { status: 400, headers: { 'Content-Type': 'application/json' } }
         );
       }
+      const subscription = parsedBody.data;
       const result = await updateSubscription(id, subscription, env);
       // 与创建路径对称：若 body 带 reminderRules 则整体替换并同步 legacy
       if (result.success && Array.isArray(subscription.reminderRules)) {

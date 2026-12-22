@@ -26,7 +26,7 @@ export const SCHEMA_VERSION = 'v3';
 
 const KEY_SCHEMA_VERSION = 'schema_version';
 const KEY_MIGRATION_LOCK = 'migration_lock';
-const LOCK_TTL_SEC = 60;
+const LOCK_TTL_SEC = 120;
 const BACKUP_TTL_SEC = 7 * 24 * 3600;
 
 /**
@@ -81,9 +81,9 @@ export async function ensureMigrations(env) {
     return { migrated: false, reason: 'already_v3' };
   }
 
-  // 尝试加锁
-  const acquired = await tryAcquireLock(env);
-  if (!acquired) {
+  // 尝试加锁（带 owner 标识，防止误删其他 isolate 的锁）
+  const lockOwner = await tryAcquireLock(env);
+  if (!lockOwner) {
     return { migrated: false, reason: 'locked_elsewhere' };
   }
 
@@ -106,7 +106,7 @@ export async function ensureMigrations(env) {
     console.error('[migrate] 执行失败，本次不会标记完成，下次请求会重试:', err);
     throw err;
   } finally {
-    await releaseLock(env);
+    await releaseLock(env, lockOwner);
   }
 }
 
@@ -133,22 +133,25 @@ export function _getCachedSchemaVersion() {
  * KV 没有 CAS，只能"先读后写"——存在小窗口竞态，足够大多数场景。
  *
  * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
- * @returns {Promise<boolean>}
+ * @returns {Promise<string|null>} 成功返回 owner token，失败返回 null
  */
 async function tryAcquireLock(env) {
   const existing = await env.SUBSCRIPTIONS_KV.get(KEY_MIGRATION_LOCK);
-  if (existing) return false;
-  await env.SUBSCRIPTIONS_KV.put(KEY_MIGRATION_LOCK, new Date().toISOString(), {
+  if (existing) return null;
+  const owner = crypto.randomUUID();
+  await env.SUBSCRIPTIONS_KV.put(KEY_MIGRATION_LOCK, owner, {
     expirationTtl: LOCK_TTL_SEC
   });
-  return true;
+  return owner;
 }
 
-async function releaseLock(env) {
+async function releaseLock(env, owner) {
   try {
+    const current = await env.SUBSCRIPTIONS_KV.get(KEY_MIGRATION_LOCK);
+    if (current !== owner) return;
     await env.SUBSCRIPTIONS_KV.delete(KEY_MIGRATION_LOCK);
   } catch (err) {
-    console.warn('[migrate] 释放锁失败（TTL 60s 后会自动释放）:', err);
+    console.warn(`[migrate] 释放锁失败（TTL ${LOCK_TTL_SEC}s 后会自动释放）:`, err);
   }
 }
 
@@ -184,9 +187,9 @@ export async function migrateSubscriptions(env) {
     }
   }
 
-  // 写入新结构（即使 oldSubs 为空也要写 sub_index 占位）
+  // 写入新结构（合并而非覆盖，避免迁移中途失败重试时丢掉已新建的订阅）
   if (oldSubs.length > 0) {
-    await subRepo.replaceAll(env, oldSubs);
+    await subRepo.mergeFromLegacy(env, oldSubs);
   } else {
     // 现有索引可能已有值（来自第二次执行），不要覆盖
     const existing = await subRepo.listIds(env);

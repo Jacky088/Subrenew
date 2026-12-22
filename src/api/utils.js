@@ -1,3 +1,5 @@
+import { redactSecrets } from '../services/notify/channel.js';
+
 const CATEGORY_SEPARATOR_REGEX = /[\/，,\s]+/;
 
 function getCookieValue(cookieString, key) {
@@ -103,11 +105,28 @@ function sanitizeNotificationHours(input) {
   return result;
 }
 
+/**
+ * 对异常文案做密钥脱敏，保留可读诊断信息但避免泄露 Token/URL 凭证。
+ * @param {any} error
+ * @param {any} env
+ */
+async function safeErrorMessage(error, env) {
+  const raw = error && error.message ? String(error.message) : String(error ?? '服务异常');
+  if (!env || !env.SUBSCRIPTIONS_KV) return raw;
+  try {
+    const { getConfig } = await import('../data/config.js');
+    return redactSecrets(raw, await getConfig(env));
+  } catch {
+    return raw;
+  }
+}
+
 export {
   CATEGORY_SEPARATOR_REGEX,
   getCookieValue,
   generateRandomSecret,
   parseJsonObject,
   extractTagsFromSubscriptions,
-  sanitizeNotificationHours
+  sanitizeNotificationHours,
+  safeErrorMessage
 };

@@ -33,6 +33,7 @@ import { trimPaymentHistory } from '../data/subscriptions.js';
 import * as subRepo from '../data/subscriptions.repo.js';
 import * as remindersRepo from '../data/reminders.repo.js';
 import * as schedulerLogsRepo from '../data/scheduler-logs.repo.js';
+import { writeLog as writeNotifyLog } from '../data/notification-logs.repo.js';
 import {
   MS_PER_HOUR,
   getNowInTimezone,
@@ -50,6 +51,7 @@ import { lunarCalendar, lunarBiz } from '../core/lunar.js';
 const DEDUPE_TTL_SEC = 60 * 60 * 48; // 48h
 const LAST_FIRE_TTL_SEC = 60 * 60 * 24 * 60; // 60 天
 const VALID_PERIOD_UNITS = new Set(['day', 'month', 'year']);
+const MAX_AUTO_RENEW_PERIODS = 40000;
 
 /**
  * 日级规则（before_expiry/days、on_expiry）按本地日期去重；小时级与 after_expiry 按本地小时。
@@ -225,16 +227,29 @@ export async function checkExpiringSubscriptions(env) {
       day: now.parts.day,
       hourString: now.hourString
     };
+    const enabledChannels = Array.isArray(config.ENABLED_NOTIFIERS)
+      ? [...new Set(config.ENABLED_NOTIFIERS.filter((x) => typeof x === 'string' && x.trim()))]
+      : [];
+
     const checkedCandidates = await Promise.all(
       candidates.map(async (c) => {
         const bucket = buildDedupeBucket(c.rule, nowParts);
         const dedupeKey = `notify_dedupe:${c.sub.id}:${c.rule.id}:${bucket}`;
-        const exists = await env.SUBSCRIPTIONS_KV.get(dedupeKey);
-        return { ...c, dedupeKey, exists: !!exists };
+        const legacyExists = !!(await env.SUBSCRIPTIONS_KV.get(dedupeKey));
+        const channelDedupe = Object.fromEntries(
+          await Promise.all(
+            enabledChannels.map(async (ch) => [
+              ch,
+              legacyExists || !!(await env.SUBSCRIPTIONS_KV.get(`${dedupeKey}:${ch}`))
+            ])
+          )
+        );
+        const pendingChannels = enabledChannels.filter((ch) => !channelDedupe[ch]);
+        return { ...c, dedupeKey, bucket, channelDedupe, pendingChannels, exists: pendingChannels.length === 0 };
       })
     );
 
-    /** @type {Array<{ sub: any, rule: any, daysDiff: number, hoursDiff: number, dedupeKey: string }>} */
+    /** @type {Array<any>} */
     const ready = [];
     for (const item of checkedCandidates) {
       if (item.exists) {
@@ -269,49 +284,90 @@ export async function checkExpiringSubscriptions(env) {
     // 排序：按剩余天数升序，更紧迫的在前
     ready.sort((a, b) => a.daysDiff - b.daysDiff);
 
-    // 一次性聚合所有订阅成一条通知（与既有渠道契约一致）
-    // notify_log 按 (subId, ruleId, channel) 维度落，仍可细粒度查询
-    const enrichedSubs = ready.map((c) => ({
-      ...c.sub,
-      daysRemaining: c.daysDiff,
-      hoursRemaining: Math.round(c.hoursDiff),
-      matchedReminderRule: c.rule
-    }));
-    const content = formatNotificationContent(enrichedSubs, config);
-    const title = '订阅到期/续费提醒';
-
-    // 给 dispatch 提供主 subId+ruleId（聚合通知用第一条做归属）
-    const primary = ready[0];
-    const dispatchResult = await dispatch(
-      { title, content },
-      config,
-      {
-        env,
-        subId: primary.sub.id,
-        ruleId: primary.rule.id,
-        logPrefix: '[定时任务]',
-        metadata: {
-          tags: enrichedSubs.map((s) => s.name),
-          daysRemaining: primary.daysDiff,
-          ruleType: primary.rule.type,
-          ruleValue: primary.rule.value
-        }
+    // 按待发送渠道分组：已成功的渠道不再重复发送，失败渠道在后续 tick 重试
+    const groups = new Map();
+    for (const c of ready) {
+      const signature = c.pendingChannels.join(',');
+      if (!groups.has(signature)) {
+        groups.set(signature, { channels: c.pendingChannels, items: [] });
       }
-    );
-    sentCount = dispatchResult.successCount;
-
-    // 仅在至少一渠道成功时写入去重与 lastFire，失败可在后续 tick 重试
-    if (dispatchResult.successCount > 0) {
-      const firedAt = now.utc.toISOString();
-      await Promise.all(
-        ready.map(async (c) => {
-          await env.SUBSCRIPTIONS_KV.put(c.dedupeKey, '1', { expirationTtl: DEDUPE_TTL_SEC });
-          if (c.rule.type === 'after_expiry') {
-            await writeLastFireAt(env, c.sub.id, c.rule.id, firedAt);
-          }
-        })
-      );
+      groups.get(signature).items.push(c);
     }
+
+    const title = '订阅到期/续费提醒';
+    const dispatchResult = { attempted: 0, successCount: 0, failedCount: 0, channelResults: {} };
+
+    for (const group of groups.values()) {
+      // 一次性聚合该组订阅成一条通知（与既有渠道契约一致）
+      const enrichedSubs = group.items.map((c) => ({
+        ...c.sub,
+        daysRemaining: c.daysDiff,
+        hoursRemaining: Math.round(c.hoursDiff),
+        matchedReminderRule: c.rule
+      }));
+      const content = formatNotificationContent(enrichedSubs, config);
+      const primary = group.items[0];
+      const result = await dispatch(
+        { title, content },
+        config,
+        {
+          env,
+          subId: primary.sub.id,
+          ruleId: primary.rule.id,
+          logPrefix: '[定时任务]',
+          onlyChannels: group.channels,
+          metadata: {
+            tags: enrichedSubs.map((s) => s.name),
+            daysRemaining: primary.daysDiff,
+            ruleType: primary.rule.type,
+            ruleValue: primary.rule.value
+          }
+        }
+      );
+      dispatchResult.attempted += result.attempted;
+      dispatchResult.successCount += result.successCount;
+      dispatchResult.failedCount += result.failedCount;
+      Object.assign(dispatchResult.channelResults, result.channelResults);
+
+      const succeededChannels = Object.entries(result.channelResults)
+        .filter(([, ok]) => ok)
+        .map(([ch]) => ch);
+      if (succeededChannels.length === 0) continue;
+
+      // 按渠道写去重键：成功渠道本次不再发，失败渠道下个 tick 可重试
+      await Promise.all(
+        group.items.flatMap((c) =>
+          succeededChannels.map((ch) =>
+            env.SUBSCRIPTIONS_KV.put(`${c.dedupeKey}:${ch}`, '1', { expirationTtl: DEDUPE_TTL_SEC })
+          )
+        )
+      );
+      // 补充非主订阅的逐条通知日志，保证按订阅查询通知历史完整
+      await Promise.all(
+        group.items.slice(1).flatMap((c) =>
+          succeededChannels.map((ch) =>
+            writeNotifyLog(env, {
+              subId: c.sub.id,
+              ruleId: c.rule.id,
+              channel: ch,
+              status: 'success',
+              title,
+              content
+            }).catch((err) => console.warn('[定时任务] 写通知日志失败:', err))
+          )
+        )
+      );
+      // after_expiry 的 lastFire 只在全部渠道成功时推进，避免失败渠道被抑制
+      if (result.failedCount === 0) {
+        const firedAt = now.utc.toISOString();
+        await Promise.all(
+          group.items
+            .filter((c) => c.rule.type === 'after_expiry')
+            .map((c) => writeLastFireAt(env, c.sub.id, c.rule.id, firedAt))
+        );
+      }
+    }
+    sentCount = dispatchResult.successCount;
 
     const entry = await schedulerLogsRepo.writeLog(env, {
       startedAt: startedAtIso,
@@ -432,7 +488,7 @@ function autoRenew(sub, now, timezone, config) {
         if (Number.isNaN(nextMid) || nextMid <= prevMid) break;
         expiryDate = nextDate;
         periodsAdded++;
-        if (periodsAdded >= 60) break;
+        if (periodsAdded >= MAX_AUTO_RENEW_PERIODS) break;
       }
     }
   } else {
@@ -455,7 +511,7 @@ function autoRenew(sub, now, timezone, config) {
         if (Number.isNaN(nextMid) || nextMid <= prevMid) break;
         expiryDate = nextDate;
         periodsAdded++;
-        if (periodsAdded >= 120) break;
+        if (periodsAdded >= MAX_AUTO_RENEW_PERIODS) break;
       }
     }
   }

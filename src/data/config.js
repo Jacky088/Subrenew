@@ -1,4 +1,5 @@
 import { getKVJson, putKVJson } from './kv.js';
+import { withKvLock } from './kv-lock.js';
 
 const DEFAULT_CONFIG = {
   ADMIN_USERNAME: 'admin',
@@ -64,10 +65,23 @@ async function getConfig(env) {
 
   let jwtSecret = config.JWT_SECRET;
   if (!jwtSecret) {
-    console.log('[配置] 生成新的JWT密钥');
-    jwtSecret = crypto.randomUUID();
-    const updatedConfig = { ...config, JWT_SECRET: jwtSecret };
-    await env.SUBSCRIPTIONS_KV.put('config', JSON.stringify(updatedConfig));
+    jwtSecret = await withKvLock(env, 'config_jwt_secret', async () => {
+      const rawNow = await env.SUBSCRIPTIONS_KV.get('config');
+      let latest = {};
+      if (rawNow) {
+        try {
+          const parsed = JSON.parse(rawNow);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) latest = parsed;
+        } catch {
+          /* 沿用已解析的配置 */
+        }
+      }
+      if (latest.JWT_SECRET) return latest.JWT_SECRET;
+      console.log('[配置] 生成新的JWT密钥');
+      const generated = crypto.randomUUID();
+      await env.SUBSCRIPTIONS_KV.put('config', JSON.stringify({ ...latest, JWT_SECRET: generated }));
+      return generated;
+    });
   }
 
   return {

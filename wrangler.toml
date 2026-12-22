@@ -1,15 +1,19 @@
-name = "subscription-manager"
+name = "dingyuetixing"
+account_id = "939aa0b63a5f29fa487d83afd657b6ec"
 main = "src/index.js"
 compatibility_date = "2024-09-23"
 compatibility_flags = ["nodejs_compat"]
 
 [env.production]
-name = "subscription-manager"
+name = "dingyuetixing"
 
 [env.staging]
 name = "subscription-manager-staging"
 
-# KV 命名空间配置（默认模板不预设固定 ID，运行 npm run setup 自动生成）
+# KV 命名空间配置（固定指向 dingyuetixing 现有命名空间；未设置 preview_id，远程调试请用 wrangler.dev.toml）
+[[kv_namespaces]]
+binding = "SUBSCRIPTIONS_KV"
+id = "00443f6f5b634a7996029eda1e5cd861"
 
 # 静态资源：托管 public/ 目录下的 JS/CSS/HTML 给浏览器
 # 使用方式：浏览器访问 /js/lib/api-client.js 等同于 public/js/lib/api-client.js

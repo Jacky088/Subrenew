@@ -60,6 +60,7 @@ const lunarCalendar = {
     const baseDate = Date.UTC(1900, 0, 31);
     const objDate = Date.UTC(year, month - 1, day);
     let offset = Math.round((objDate - baseDate) / 86400000);
+    if (offset < 0) return null; // 1900-01-31 之前无对应农历数据
 
     let temp = 0;
     let lunarYear = 1900;
@@ -166,26 +167,36 @@ const lunarBiz = {
     return { year, month, day, isLeap };
   },
   lunar2solar(lunar) {
-    for (let y = lunar.year - 1; y <= lunar.year + 1; y++) {
-      for (let m = 1; m <= 12; m++) {
-        for (let d = 1; d <= 31; d++) {
-          const date = new Date(y, m - 1, d);
-          if (date.getFullYear() !== y || date.getMonth() + 1 !== m || date.getDate() !== d) continue;
-          const l = lunarCalendar.solar2lunar(y, m, d);
-          if (
-            l &&
-            l.year === lunar.year &&
-            l.month === lunar.month &&
-            l.day === lunar.day &&
-            l.isLeap === lunar.isLeap
-          ) {
-            return { year: y, month: m, day: d };
+    if (!lunar || !Number.isFinite(Number(lunar.year))) return null;
+    const ly = Number(lunar.year);
+    const key = `${ly}-${lunar.month}-${lunar.day}-${lunar.isLeap === true}`;
+    for (const y of [ly - 1, ly, ly + 1]) {
+      let index = lunarToSolarCache.get(y);
+      if (!index) {
+        index = new Map();
+        for (let m = 1; m <= 12; m++) {
+          for (let d = 1; d <= 31; d++) {
+            const date = new Date(y, m - 1, d);
+            if (date.getFullYear() !== y || date.getMonth() + 1 !== m || date.getDate() !== d) continue;
+            const l = lunarCalendar.solar2lunar(y, m, d);
+            if (!l) continue;
+            const k = `${l.year}-${l.month}-${l.day}-${l.isLeap === true}`;
+            if (!index.has(k)) index.set(k, { year: y, month: m, day: d });
           }
         }
+        if (lunarToSolarCache.size >= 8) {
+          lunarToSolarCache.delete(lunarToSolarCache.keys().next().value);
+        }
+        lunarToSolarCache.set(y, index);
       }
+      const hit = index.get(key);
+      if (hit) return { ...hit };
     }
     return null;
   }
 };
+
+/** 农历→公历反查索引缓存（按年构建，避免每次暴力扫描 3 年日历） */
+const lunarToSolarCache = new Map();
 
 export { lunarCalendar, lunarBiz };
