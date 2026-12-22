@@ -12,6 +12,8 @@ describe('新功能 UI 集成', () => {
     expect(adminPage).toContain('id="cancelUrl"');
     expect(adminPage).toContain('暂停提醒至');
     expect(adminPage).toContain('subscription.manageUrl');
+    expect(adminPage).toContain('linkHtml +');
+    expect(adminPage).not.toContain('linksHtml');
   });
 
   it('配置页包含月度报表开关、CSV 导出/导入与日历导出入口', () => {
