@@ -229,6 +229,10 @@ async function handleUpdateConfig(request, env) {
       THIRD_PARTY_API_TOKEN: mergeSecretField(config, newConfig, 'THIRD_PARTY_API_TOKEN', clearSecretFields),
 
       DEBUG_LOGS: newConfig.DEBUG_LOGS !== undefined ? newConfig.DEBUG_LOGS === true : config.DEBUG_LOGS === true,
+      ENABLE_MONTHLY_REPORT:
+        newConfig.ENABLE_MONTHLY_REPORT !== undefined
+          ? newConfig.ENABLE_MONTHLY_REPORT === true
+          : config.ENABLE_MONTHLY_REPORT === true,
       PAYMENT_HISTORY_LIMIT: paymentHistoryLimit
     };
 

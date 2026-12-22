@@ -21,6 +21,8 @@
 import { withKvLock } from './kv-lock.js';
 
 const KEY_PREFIX = 'reminder_rules:';
+const KEY_RULES_MAP = 'reminder_rules_map';
+const RULES_MAP_LOCK = 'reminder_rules_map';
 
 /**
  * @typedef {Object} ReminderRule
@@ -156,6 +158,126 @@ export async function listForSubscription(env, subId) {
 }
 
 /**
+ * 读取规则索引缓存（{ [subId]: ReminderRule[] }）。缺失或损坏返回 null。
+ *
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ * @returns {Promise<Record<string, ReminderRule[]> | null>}
+ */
+async function readRulesMap(env) {
+  try {
+    const raw = await env.SUBSCRIPTIONS_KV.get(KEY_RULES_MAP);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 批量读取多个订阅的提醒规则（原始语义，缺失 key 返回 null）。
+ *
+ * 优先读取单 key 索引缓存 reminder_rules_map（1 次 KV 读代替 N 次）；
+ * 缓存缺失的订阅回退逐条读取并顺手补齐缓存，保证与逐条读取语义一致。
+ *
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ * @param {string[]} subIds
+ * @returns {Promise<Array<ReminderRule[] | null>>}
+ */
+export async function listAllForSubscriptions(env, subIds) {
+  const ids = Array.isArray(subIds)
+    ? subIds.filter((id) => typeof id === 'string' && id !== '')
+    : [];
+  if (ids.length === 0) return [];
+
+  const map = (await readRulesMap(env)) || {};
+  const results = new Array(ids.length).fill(null);
+  /** @type {number[]} */
+  const missingIdx = [];
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    if (Object.prototype.hasOwnProperty.call(map, id)) {
+      const raw = map[id];
+      if (Array.isArray(raw)) {
+        results[i] = raw.map(normalizeRule);
+      } else {
+        missingIdx.push(i);
+      }
+    } else {
+      missingIdx.push(i);
+    }
+  }
+
+  if (missingIdx.length > 0) {
+    const fetched = await Promise.all(
+      missingIdx.map(async (i) => {
+        const raw = await env.SUBSCRIPTIONS_KV.get(KEY_PREFIX + ids[i]);
+        if (raw === null) return null;
+        try {
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed.map(normalizeRule) : null;
+        } catch {
+          return null;
+        }
+      })
+    );
+    /** @type {Record<string, ReminderRule[]>} */
+    const backfill = {};
+    missingIdx.forEach((idx, j) => {
+      const rules = fetched[j];
+      results[idx] = rules;
+      if (rules !== null) backfill[ids[idx]] = rules;
+    });
+    if (Object.keys(backfill).length > 0) {
+      try {
+        await withKvLock(env, RULES_MAP_LOCK, async () => {
+          const latest = (await readRulesMap(env)) || {};
+          const merged = { ...latest, ...backfill };
+          await env.SUBSCRIPTIONS_KV.put(KEY_RULES_MAP, JSON.stringify(merged));
+        });
+      } catch (err) {
+        console.warn('[reminders] 回填规则索引缓存失败（不影响读取）:', err);
+      }
+    }
+  }
+
+  return results;
+}
+
+/**
+ * 批量整体替换多个订阅的提醒规则：写各 reminder_rules:{id} 并一次性更新索引缓存。
+ *
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ * @param {Array<{ subId: string, rules: ReminderRule[] | any[] }>} entries
+ */
+export async function replaceManyForSubscriptions(env, entries) {
+  const valid = (Array.isArray(entries) ? entries : [])
+    .filter((e) => e && typeof e.subId === 'string' && e.subId !== '')
+    .map((e) => ({
+      subId: e.subId,
+      rules: Array.isArray(e.rules) ? e.rules.map(normalizeRule) : []
+    }));
+  if (valid.length === 0) return;
+
+  await Promise.all(
+    valid.map((e) =>
+      env.SUBSCRIPTIONS_KV.put(KEY_PREFIX + e.subId, JSON.stringify(e.rules))
+    )
+  );
+
+  try {
+    await withKvLock(env, RULES_MAP_LOCK, async () => {
+      const latest = (await readRulesMap(env)) || {};
+      for (const e of valid) latest[e.subId] = e.rules;
+      await env.SUBSCRIPTIONS_KV.put(KEY_RULES_MAP, JSON.stringify(latest));
+    });
+  } catch (err) {
+    console.warn('[reminders] 更新规则索引缓存失败（不影响单条读取）:', err);
+  }
+}
+
+/**
  * 整体替换某订阅的提醒规则（CRUD 都基于此）。
  *
  * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
@@ -163,8 +285,7 @@ export async function listForSubscription(env, subId) {
  * @param {ReminderRule[]} rules
  */
 export async function replaceForSubscription(env, subId, rules) {
-  const safe = Array.isArray(rules) ? rules.map(normalizeRule) : [];
-  await env.SUBSCRIPTIONS_KV.put(KEY_PREFIX + subId, JSON.stringify(safe));
+  await replaceManyForSubscriptions(env, [{ subId, rules: Array.isArray(rules) ? rules : [] }]);
 }
 
 /**
@@ -230,7 +351,43 @@ export async function deleteRule(env, subId, ruleId) {
  * @param {string} subId
  */
 export async function clearForSubscription(env, subId) {
-  await env.SUBSCRIPTIONS_KV.delete(KEY_PREFIX + subId);
+  await clearManyForSubscriptions(env, [subId]);
+}
+
+/**
+ * 批量删除多个订阅的所有规则（同时清理索引缓存条目）。
+ *
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ * @param {string[]} subIds
+ */
+export async function clearManyForSubscriptions(env, subIds) {
+  const ids = (Array.isArray(subIds) ? subIds : []).filter(
+    (id) => typeof id === 'string' && id !== ''
+  );
+  if (ids.length === 0) return;
+  await Promise.all(ids.map((id) => env.SUBSCRIPTIONS_KV.delete(KEY_PREFIX + id)));
+  try {
+    const current = await readRulesMap(env);
+    if (!current) return;
+    const hasAny = ids.some((id) => Object.prototype.hasOwnProperty.call(current, id));
+    if (!hasAny) return;
+    await withKvLock(env, RULES_MAP_LOCK, async () => {
+      const latest = await readRulesMap(env);
+      if (!latest) return;
+      let changed = false;
+      for (const id of ids) {
+        if (Object.prototype.hasOwnProperty.call(latest, id)) {
+          delete latest[id];
+          changed = true;
+        }
+      }
+      if (changed) {
+        await env.SUBSCRIPTIONS_KV.put(KEY_RULES_MAP, JSON.stringify(latest));
+      }
+    });
+  } catch (err) {
+    console.warn('[reminders] 清理规则索引缓存失败（不影响单条读取）:', err);
+  }
 }
 
 /**

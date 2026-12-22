@@ -6,6 +6,7 @@ import { handleSubscriptions } from './handlers/subscriptions.js';
 import { getConfig } from '../data/config.js';
 import { handleTestNotification } from './handlers/test-notification.js';
 import { handleExtraRoutes } from "./handlers/extras.js";
+import { handleExportRoutes } from './handlers/export.js';
 
 async function handleApiRequest(request, env) {
   const url = new URL(request.url);
@@ -58,6 +59,10 @@ async function handleApiRequest(request, env) {
     const { handleImportBackup } = await import('./handlers/backup.js');
     return handleImportBackup(request, env);
   }
+
+  // CSV / 日历导出与 CSV 导入
+  const exportResponse = await handleExportRoutes(request, env, path);
+  if (exportResponse) return exportResponse;
 
   // 新增路由：提醒规则 / 通知日志 / 调度日志
   const extraResponse = await handleExtraRoutes(request, env, path);

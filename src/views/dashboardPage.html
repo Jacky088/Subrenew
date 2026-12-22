@@ -395,6 +395,7 @@
             <div class="stat-card-header">活跃订阅</div>
             <div class="stat-card-value">${Number(data.activeSubscriptions.active) || 0}</div>
             <div class="stat-card-subtitle">总订阅数: ${Number(data.activeSubscriptions.total) || 0}</div>
+            <div class="stat-card-subtitle">未来30天应缴: ¥${(Number(data.activeSubscriptions.next30DaysDue) || 0).toFixed(2)}</div>
             ${data.activeSubscriptions.expiringSoon>0?`<div class="stat-card-trend down"><i class="fas fa-exclamation-circle"></i>${Number(data.activeSubscriptions.expiringSoon) || 0} 即将到期</div>`:''}
           </div>
         `;
@@ -507,7 +508,7 @@
     showSystemTime();
     loadDashboardData();
 
-    // 自动刷新：页面可见时每 60 秒刷新，不可见时暂停（防止重复创建定时器）
+    // 自动刷新：页面可见时每 5 分钟刷新，不可见时暂停（降低 KV 读取消耗，防止重复创建定时器）
     let refreshTimer = null;
     function startRefreshTimer() {
       if (refreshTimer) {
@@ -515,7 +516,7 @@
         refreshTimer = null;
       }
       if (!document.hidden) {
-        refreshTimer = setInterval(loadDashboardData, 60000);
+        refreshTimer = setInterval(loadDashboardData, 300000);
       }
     }
     startRefreshTimer();

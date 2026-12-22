@@ -21,6 +21,9 @@
 
 const PREFIX = 'sched_log:';
 const DEFAULT_TTL_SEC = 30 * 24 * 3600;
+const LATEST_KEY = 'sched_latest';
+const LATEST_MAX = 20;
+const LATEST_TTL_SEC = 35 * 24 * 3600;
 
 /**
  * @typedef {Object} SchedulerLogEntry
@@ -70,11 +73,36 @@ export async function writeLog(env, entry, opts = {}) {
   await env.SUBSCRIPTIONS_KV.put(key, JSON.stringify(stored), {
     expirationTtl: Math.max(60, opts.ttlSec || DEFAULT_TTL_SEC)
   });
-  return { key, ...stored };
+  const full = { key, ...stored };
+  // 同步维护最近日志缓存（单 key），让仪表盘/接口无需 KV.list 全量扫描
+  try {
+    const rawLatest = await env.SUBSCRIPTIONS_KV.get(LATEST_KEY);
+    /** @type {any[]} */
+    let latest = [];
+    if (rawLatest) {
+      try {
+        const parsed = JSON.parse(rawLatest);
+        if (Array.isArray(parsed)) latest = parsed;
+      } catch {
+        latest = [];
+      }
+    }
+    const next = [full, ...latest.filter((item) => item && item.key !== key)]
+      .sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')))
+      .slice(0, LATEST_MAX);
+    await env.SUBSCRIPTIONS_KV.put(LATEST_KEY, JSON.stringify(next), {
+      expirationTtl: LATEST_TTL_SEC
+    });
+  } catch (err) {
+    console.warn('[sched-logs] 更新最近日志缓存失败（不影响主日志写入）:', err);
+  }
+  return full;
 }
 
 /**
  * 取最近 N 条调度日志（按时间倒序）。
+ *
+ * 优先读取 sched_latest 单 key 缓存（1 次 KV 读）；缓存不足时回退 list 扫描并回填缓存。
  *
  * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
  * @param {number} [limit=20]
@@ -82,6 +110,18 @@ export async function writeLog(env, entry, opts = {}) {
  */
 export async function getRecent(env, limit = 20) {
   const safeLimit = Math.min(200, Math.max(1, Number(limit) || 20));
+
+  try {
+    const raw = await env.SUBSCRIPTIONS_KV.get(LATEST_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && (safeLimit <= LATEST_MAX || parsed.length >= safeLimit)) {
+        return parsed.slice(0, safeLimit);
+      }
+    }
+  } catch {
+    /* 缓存损坏时走下方回退逻辑 */
+  }
 
   // 调度日志 TTL 30 天、每小时 1 条，单页 1000 已覆盖全部有效日志，避免多轮全量扫描
   const allKeys = [];
@@ -110,5 +150,18 @@ export async function getRecent(env, limit = 20) {
     })
   );
   // @ts-ignore - 过滤 null
-  return items.filter((x) => x != null);
+  const filtered = items.filter((x) => x != null);
+
+  if (filtered.length > 0) {
+    try {
+      await env.SUBSCRIPTIONS_KV.put(
+        LATEST_KEY,
+        JSON.stringify(filtered.slice(0, LATEST_MAX)),
+        { expirationTtl: LATEST_TTL_SEC }
+      );
+    } catch {
+      /* 回填缓存失败不影响本次返回 */
+    }
+  }
+  return filtered;
 }

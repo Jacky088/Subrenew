@@ -47,6 +47,14 @@ import { formatNotificationContent } from './notify/reminder.js';
 import { dispatch } from './notify/dispatch.js';
 import { shouldFire } from './notify/reminder-engine.js';
 import { lunarCalendar, lunarBiz } from '../core/lunar.js';
+import { catchUpGregorian, catchUpLunar } from '../core/catchup.js';
+import {
+  getDynamicRates,
+  calculateMonthlyExpense,
+  calculateYearlyExpense,
+  getExpenseByCategory,
+  getUpcomingRenewals
+} from '../core/currency.js';
 
 const DEDUPE_TTL_SEC = 60 * 60 * 48; // 48h
 const LAST_FIRE_TTL_SEC = 60 * 60 * 24 * 60; // 60 天
@@ -88,6 +96,72 @@ async function writeLastFireAt(env, subId, ruleId, iso) {
 }
 
 /**
+ * 月度报表通知（默认关闭）。
+ *
+ * 仅在配置 ENABLE_MONTHLY_REPORT === true、处于通知时段且为本地每月 1 日时尝试发送；
+ * 使用 monthly_report:{YYYY-MM} 去重（写入后 40 天内不再发送，失败不写去重键以便下次重试）。
+ * 关闭时不会产生任何额外 KV 读写。
+ *
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ * @param {any} config
+ * @param {any[]} subscriptions
+ * @param {any} now
+ * @param {string} timezone
+ * @param {boolean} inWindow
+ */
+async function maybeSendMonthlyReport(env, config, subscriptions, now, timezone, inWindow) {
+  if (config.ENABLE_MONTHLY_REPORT !== true) return;
+  if (!inWindow || now.parts.day !== 1) return;
+  const enabledChannels = Array.isArray(config.ENABLED_NOTIFIERS)
+    ? [...new Set(config.ENABLED_NOTIFIERS.filter((x) => typeof x === 'string' && x.trim()))]
+    : [];
+  if (enabledChannels.length === 0) return;
+
+  const ym = `${now.parts.year}-${String(now.parts.month).padStart(2, '0')}`;
+  const dedupeKey = `monthly_report:${ym}`;
+  const already = await env.SUBSCRIPTIONS_KV.get(dedupeKey);
+  if (already) return;
+
+  const rates = await getDynamicRates(env);
+  const monthly = calculateMonthlyExpense(subscriptions, timezone, rates);
+  const yearly = calculateYearlyExpense(subscriptions, timezone, rates);
+  const byCategory = getExpenseByCategory(subscriptions, timezone, rates);
+  const upcoming = getUpcomingRenewals(subscriptions, timezone);
+  const activeCount = subscriptions.filter((s) => s && s.isActive).length;
+  const topCategories = byCategory
+    .slice(0, 3)
+    .map((c) => `${c.category} ¥${(Number(c.amount) || 0).toFixed(2)}`)
+    .join('、');
+
+  const title = `月度订阅报表（${ym}）`;
+  const content = [
+    `## ${title}`,
+    `- 活跃订阅：${activeCount} / ${subscriptions.length}`,
+    `- 本月已支付：¥${(Number(monthly.amount) || 0).toFixed(2)}`,
+    `- 本年度已支付：¥${(Number(yearly.amount) || 0).toFixed(2)}（月均 ¥${(Number(yearly.monthlyAverage) || 0).toFixed(2)}）`,
+    `- 未来 7 天待续费：${upcoming.length} 项`,
+    topCategories ? `- 年度分类支出 Top3：${topCategories}` : '- 年度分类支出：暂无'
+  ].join('\n');
+
+  const result = await dispatch(
+    { title, content },
+    config,
+    {
+      env,
+      subId: 'monthly-report',
+      ruleId: `monthly:${ym}`,
+      logPrefix: '[月度报表]',
+      metadata: { tags: ['月度报表'] }
+    }
+  );
+  if (result.successCount > 0) {
+    await env.SUBSCRIPTIONS_KV.put(dedupeKey, new Date().toISOString(), {
+      expirationTtl: 40 * 24 * 3600
+    });
+  }
+}
+
+/**
  * 入口：被 Cron 触发的 scheduled() 调用。
  *
  * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
@@ -119,6 +193,14 @@ export async function checkExpiringSubscriptions(env) {
 
     // 直接从 repo 读取纯订阅数据，避免多做一轮 N 次规则读取以及把派生字段写回 sub:{id}
     const subscriptions = await subRepo.listAll(env);
+
+    // 月度报表（默认关闭；开启后也仅每月 1 日发送一次）
+    try {
+      await maybeSendMonthlyReport(env, config, subscriptions, now, timezone, inWindow);
+    } catch (reportErr) {
+      console.warn('[月度报表] 发送失败，不影响常规调度:', reportErr);
+    }
+
     let activeCount = 0;
     let matchedCount = 0;
     let dedupedCount = 0;
@@ -185,22 +267,28 @@ export async function checkExpiringSubscriptions(env) {
       return entry;
     }
 
-    // 并行加载所有活跃订阅的提醒规则；显式保存为空数组 [] 时保持静音，仅当 key 缺失时回退 legacy 规则
-    const rulesList = await Promise.all(
-      activeEvaluated.map(async ({ sub }) => {
-        const rawRules = await remindersRepo.listForSubscriptionRaw(env, sub.id);
-        if (rawRules !== null) return rawRules;
-        const legacy = remindersRepo.legacyFieldToRule(sub);
-        legacy.id = `legacy:${sub.id}`;
-        return [legacy];
-      })
+    // 一次性读取提醒规则索引（单 key 缓存），避免逐订阅读取 reminder_rules:{id}
+    const rawRulesList = await remindersRepo.listAllForSubscriptions(
+      env,
+      activeEvaluated.map(({ sub }) => sub.id)
     );
+    const rulesList = rawRulesList.map((rawRules, i) => {
+      if (rawRules !== null) return rawRules;
+      const legacy = remindersRepo.legacyFieldToRule(activeEvaluated[i].sub);
+      legacy.id = `legacy:${activeEvaluated[i].sub.id}`;
+      return [legacy];
+    });
 
     /** @type {Array<{ sub: any, rule: any, daysDiff: number, hoursDiff: number }>} */
     const candidates = [];
 
     for (let i = 0; i < activeEvaluated.length; i++) {
       const { sub: subscription, daysDiff, hoursDiff } = activeEvaluated[i];
+      // 用户手动暂停提醒（reminderMutedUntil 未到期）时跳过该订阅的规则通知；自动续订已在上面独立处理
+      if (subscription.reminderMutedUntil) {
+        const mutedUntilMs = new Date(subscription.reminderMutedUntil).getTime();
+        if (Number.isFinite(mutedUntilMs) && now.utc.getTime() < mutedUntilMs) continue;
+      }
       const rules = rulesList[i];
       for (const rule of rules) {
         // 仅在真正已过期（daysDiff < 0）时才读 lastFireAt，减少无谓 KV 读取
@@ -475,21 +563,14 @@ function autoRenew(sub, now, timezone, config) {
       if (Number.isNaN(expiryDate.getTime())) return null;
       periodsAdded = 1;
     } else {
-      const parts = getTimezoneDateParts(expiryDate, tz);
-      let lunar = lunarCalendar.solar2lunar(parts.year, parts.month, parts.day);
-      while (getTimezoneMidnightTimestamp(expiryDate, tz) <= nowMidnight) {
-        if (!lunar) break;
-        const prevMid = getTimezoneMidnightTimestamp(expiryDate, tz);
-        lunar = lunarBiz.addLunarPeriod(lunar, periodValue, periodUnit);
-        const solar = lunar ? lunarBiz.lunar2solar(lunar) : null;
-        if (!solar) break;
-        const nextDate = atTimezoneMidnight(solar.year, solar.month, solar.day);
-        const nextMid = getTimezoneMidnightTimestamp(nextDate, tz);
-        if (Number.isNaN(nextMid) || nextMid <= prevMid) break;
-        expiryDate = nextDate;
-        periodsAdded++;
-        if (periodsAdded >= MAX_AUTO_RENEW_PERIODS) break;
-      }
+      const caught = catchUpLunar(expiryDate, periodValue, periodUnit, tz, {
+        targetMidnight: nowMidnight,
+        strict: true,
+        maxPeriods: MAX_AUTO_RENEW_PERIODS
+      });
+      if (!caught.lunar || caught.steps === 0) return null;
+      expiryDate = caught.date;
+      periodsAdded = caught.steps;
     }
   } else {
     if (mode === 'reset') {
@@ -502,17 +583,15 @@ function autoRenew(sub, now, timezone, config) {
       expiryDate = nextDate;
       periodsAdded = 1;
     } else {
-      while (getTimezoneMidnightTimestamp(expiryDate, tz) <= nowMidnight) {
-        const prevMid = getTimezoneMidnightTimestamp(expiryDate, tz);
-        const nextDate = addCalendarPeriodInTimezone(expiryDate, periodValue, periodUnit, tz, {
-          endOfMonth: !!sub.endOfMonth
-        });
-        const nextMid = getTimezoneMidnightTimestamp(nextDate, tz);
-        if (Number.isNaN(nextMid) || nextMid <= prevMid) break;
-        expiryDate = nextDate;
-        periodsAdded++;
-        if (periodsAdded >= MAX_AUTO_RENEW_PERIODS) break;
-      }
+      const caught = catchUpGregorian(expiryDate, periodValue, periodUnit, tz, {
+        targetMidnight: nowMidnight,
+        strict: true,
+        endOfMonth: !!sub.endOfMonth,
+        maxPeriods: MAX_AUTO_RENEW_PERIODS
+      });
+      if (caught.steps === 0) return null;
+      expiryDate = caught.date;
+      periodsAdded = caught.steps;
     }
   }
 

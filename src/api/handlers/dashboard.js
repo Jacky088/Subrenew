@@ -8,9 +8,10 @@
  *   旧 'scheduler_status' / 'scheduler_status_history' 已废弃（迁移会清掉）
  *
  */
-import { getAllSubscriptions } from '../../data/subscriptions.js';
+import * as subRepo from '../../data/subscriptions.repo.js';
 import {
   getDynamicRates,
+  convertToCNY,
   calculateMonthlyExpense,
   calculateYearlyExpense,
   getRecentPayments,
@@ -86,7 +87,13 @@ function normalizeSchedulerEntry(entry) {
 
 async function handleDashboardStats(env, config) {
   try {
-    const subscriptions = await getAllSubscriptions(env);
+    // 仪表盘只需订阅基础字段，无需为每个订阅额外读取提醒规则（省去 N 次 KV 读）
+    let subscriptions = [];
+    try {
+      subscriptions = await subRepo.listAll(env);
+    } catch (error) {
+      console.error('读取订阅列表失败:', error);
+    }
     const timezone = (config && config.TIMEZONE) || 'UTC';
 
     /** 从结构化日志库读最新调度状态，统一映射 schedulerStatus 与 schedulerStatusHistory */
@@ -120,6 +127,17 @@ async function handleDashboardStats(env, config) {
       return days >= 0 && days <= 7;
     }).length;
 
+    // 未来 30 天应缴金额（按当前汇率折算 CNY，纯计算无额外 KV 读取）
+    const next30DaysDue = activeSubscriptions
+      .filter((s) => {
+        if (!s.expiryDate) return false;
+        const d = new Date(s.expiryDate);
+        if (Number.isNaN(d.getTime())) return false;
+        const days = getDaysBetween(now, d, timezone);
+        return days >= 0 && days <= 30;
+      })
+      .reduce((sum, s) => sum + convertToCNY(s.amount, s.currency || 'CNY', rates), 0);
+
     return new Response(
       JSON.stringify({
         success: true,
@@ -129,7 +147,8 @@ async function handleDashboardStats(env, config) {
           activeSubscriptions: {
             active: activeSubscriptions.length,
             total: subscriptions.length,
-            expiringSoon
+            expiringSoon,
+            next30DaysDue: Math.round(next30DaysDue * 100) / 100
           },
           recentPayments,
           upcomingRenewals,

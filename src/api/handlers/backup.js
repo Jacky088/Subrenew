@@ -93,10 +93,16 @@ export async function handleExportBackup(request, env) {
 
     /** @type {Record<string, any[]>} */
     const reminderRules = {};
-    for (const sub of subscriptions) {
+    // 一次性读取规则索引缓存，避免为每个订阅单独读取规则
+    const rawRulesList = await remindersRepo.listAllForSubscriptions(
+      env,
+      subscriptions.map((sub) => sub && sub.id)
+    );
+    for (let i = 0; i < subscriptions.length; i++) {
+      const sub = subscriptions[i];
       if (!sub || !sub.id) continue;
       // 保留用户显式清空的 []（静音），仅对迁移前缺失规则的订阅回退 legacy 规则
-      const rawRules = await remindersRepo.listForSubscriptionRaw(env, sub.id);
+      const rawRules = rawRulesList[i];
       const rules = rawRules !== null ? rawRules : [remindersRepo.legacyFieldToRule(sub)];
       reminderRules[sub.id] = rules;
     }
@@ -320,17 +326,15 @@ export async function handleImportBackup(request, env) {
     }
     const importedSubs = subsToWrite.length;
 
-    await Promise.all(
-      rulesToWrite.map(({ subId, rules }) => remindersRepo.replaceForSubscription(env, subId, rules))
-    );
+    await remindersRepo.replaceManyForSubscriptions(env, rulesToWrite);
 
     // 覆盖模式在写入新数据完成后，再清理已被移除的旧订阅提醒规则
     if (mode === 'replace') {
       const removedIds = oldIdsBeforeReplace.filter((id) => !incomingIdSet.has(id));
       const { cleanupSubscriptionRuntimeKeys } = await import('../../data/cleanup.js');
+      await remindersRepo.clearManyForSubscriptions(env, removedIds);
       await Promise.all(
         removedIds.map(async (id) => {
-          await remindersRepo.clearForSubscription(env, id);
           await cleanupSubscriptionRuntimeKeys(env, id);
         })
       );

@@ -169,34 +169,38 @@ const lunarBiz = {
   lunar2solar(lunar) {
     if (!lunar || !Number.isFinite(Number(lunar.year))) return null;
     const ly = Number(lunar.year);
-    const key = `${ly}-${lunar.month}-${lunar.day}-${lunar.isLeap === true}`;
-    for (const y of [ly - 1, ly, ly + 1]) {
-      let index = lunarToSolarCache.get(y);
-      if (!index) {
-        index = new Map();
-        for (let m = 1; m <= 12; m++) {
-          for (let d = 1; d <= 31; d++) {
-            const date = new Date(y, m - 1, d);
-            if (date.getFullYear() !== y || date.getMonth() + 1 !== m || date.getDate() !== d) continue;
-            const l = lunarCalendar.solar2lunar(y, m, d);
-            if (!l) continue;
-            const k = `${l.year}-${l.month}-${l.day}-${l.isLeap === true}`;
-            if (!index.has(k)) index.set(k, { year: y, month: m, day: d });
-          }
-        }
-        if (lunarToSolarCache.size >= 8) {
-          lunarToSolarCache.delete(lunarToSolarCache.keys().next().value);
-        }
-        lunarToSolarCache.set(y, index);
-      }
-      const hit = index.get(key);
-      if (hit) return { ...hit };
+    const lm = Number(lunar.month);
+    const ld = Number(lunar.day);
+    if (!Number.isInteger(ly) || !Number.isInteger(lm) || !Number.isInteger(ld)) return null;
+    if (ly < 1900 || ly > 2100 || lm < 1 || lm > 12 || ld < 1 || ld > 30) return null;
+
+    const leap = lunarCalendar.leapMonth(ly);
+    const isLeap = lunar.isLeap === true;
+    if (isLeap && leap !== lm) return null;
+    const maxDay = isLeap ? lunarCalendar.leapDays(ly) : lunarCalendar.monthDays(ly, lm);
+    if (ld > maxDay) return null;
+
+    // 直接按农历年月日累加天数反推公历，避免逐日扫描 3 年日历（CPU 开销从 O(365×年数) 降为 O(年数)）
+    let offset = 0;
+    for (let y = 1900; y < ly; y++) {
+      offset += lunarCalendar.lunarYearDays(y);
     }
-    return null;
+    for (let m = 1; m < lm; m++) {
+      offset += lunarCalendar.monthDays(ly, m);
+      if (leap > 0 && m === leap) offset += lunarCalendar.leapDays(ly);
+    }
+    if (isLeap) {
+      offset += lunarCalendar.monthDays(ly, lm);
+    }
+    offset += ld - 1;
+
+    const date = new Date(Date.UTC(1900, 0, 31) + offset * 86400000);
+    return {
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate()
+    };
   }
 };
-
-/** 农历→公历反查索引缓存（按年构建，避免每次暴力扫描 3 年日历） */
-const lunarToSolarCache = new Map();
 
 export { lunarCalendar, lunarBiz };

@@ -291,6 +291,14 @@
           </div>
 
           <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 mb-3">月度报表</label>
+            <label class="inline-flex items-center cursor-pointer select-none">
+              <input type="checkbox" id="enableMonthlyReport" class="form-checkbox h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500">
+              <span class="ml-2 text-sm text-gray-700">每月 1 日首次通知时段发送月度报表（默认关闭，开启后每月仅发送 1 次）</span>
+            </label>
+          </div>
+
+          <div class="mb-6">
             <label for="paymentHistoryLimit" class="block text-sm font-medium text-gray-700">支付历史保留条数</label>
             <input type="number" id="paymentHistoryLimit" min="10" max="1000" step="1"
               class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
@@ -692,9 +700,17 @@
               <span class="ml-2">包含通知渠道密钥（Token / API Key 等，不含管理员密码）</span>
             </label>
             <p class="text-xs text-yellow-700 mb-3">勾选后请妥善保管 JSON 文件，勿上传公开仓库。</p>
-            <button type="button" id="exportBackupBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-              <i class="fas fa-file-download mr-2"></i>下载备份 JSON
-            </button>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="exportBackupBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
+                <i class="fas fa-file-download mr-2"></i>下载备份 JSON
+              </button>
+              <a href="/api/export.csv" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium inline-flex items-center">
+                <i class="fas fa-file-csv mr-2"></i>导出 CSV
+              </a>
+              <a href="/api/calendar.ics" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium inline-flex items-center">
+                <i class="fas fa-calendar-alt mr-2"></i>导出日历 (.ics)
+              </a>
+            </div>
           </div>
 
           <div class="bg-white border border-gray-200 rounded-lg p-4">
@@ -717,6 +733,18 @@
             <button type="button" id="importBackupBtn" class="btn-warning text-white px-4 py-2 rounded-md text-sm font-medium">
               <i class="fas fa-file-import mr-2"></i>从文件恢复
             </button>
+          </div>
+
+          <div class="bg-white border border-gray-200 rounded-lg p-4 md:col-span-2">
+            <h4 class="text-sm font-semibold text-gray-700 mb-3"><i class="fas fa-file-csv mr-1"></i>CSV 批量导入</h4>
+            <input type="file" id="importCsvFile" accept=".csv,text/csv" class="block w-full text-sm text-gray-600 mb-3">
+            <button type="button" id="importCsvBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
+              <i class="fas fa-file-import mr-2"></i>导入 CSV
+            </button>
+            <p class="mt-2 text-xs text-gray-500 leading-relaxed">
+              建议先「导出 CSV」获得标准模板；必填列为「名称」「到期日期」，其余列可选（类型、分类、计费周期如 1月、金额、货币、开始日期、自动续订、启用、农历、备注、管理链接、取消链接、提醒暂停至）。
+              导入时按「名称 + 到期日期」跳过重复项，自动分批处理（每批 5 行），单文件最多 200 行。
+            </p>
           </div>
         </div>
       </div>
@@ -929,6 +957,8 @@
 
         updateAllSecretStatus();
         document.getElementById('debugLogs').checked = config.DEBUG_LOGS === true;
+        const enableMonthlyReportEl = document.getElementById('enableMonthlyReport');
+        if (enableMonthlyReportEl) enableMonthlyReportEl.checked = config.ENABLE_MONTHLY_REPORT === true;
         document.getElementById('paymentHistoryLimit').value = Number(config.PAYMENT_HISTORY_LIMIT) || 100;
         const notificationHoursInput = document.getElementById('notificationHours');
         if (notificationHoursInput) {
@@ -1158,6 +1188,10 @@
         CLEAR_SECRET_FIELDS: Array.from(CLEAR_SECRET_FIELDS),
 
         DEBUG_LOGS: document.getElementById('debugLogs').checked === true,
+        ENABLE_MONTHLY_REPORT: (() => {
+          const el = document.getElementById('enableMonthlyReport');
+          return !!(el && el.checked === true);
+        })(),
         PAYMENT_HISTORY_LIMIT: (() => {
           const raw = Number(document.getElementById('paymentHistoryLimit').value);
           if (!Number.isFinite(raw)) return 100;
@@ -1791,6 +1825,78 @@
           importBtn.innerHTML = original;
         }
       });
+
+      // CSV 批量导入：前端按 offset 分批调用后端，避免单次请求子请求超限
+      const csvBtn = document.getElementById('importCsvBtn');
+      const csvFileInput = document.getElementById('importCsvFile');
+      if (csvBtn && csvFileInput) {
+        csvBtn.addEventListener('click', async () => {
+          const file = csvFileInput.files && csvFileInput.files[0];
+          if (!file) {
+            showToast('请先选择 CSV 文件', 'warning');
+            return;
+          }
+          if (file.size > 300 * 1024) {
+            showToast('CSV 文件过大（上限 300KB）', 'error');
+            return;
+          }
+          if (!confirm('确认导入 CSV？将按「名称 + 到期日期」跳过重复项。')) {
+            return;
+          }
+          const original = csvBtn.innerHTML;
+          csvBtn.disabled = true;
+          csvBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>导入中...';
+          try {
+            const csv = await file.text();
+            let offset = 0;
+            let imported = 0;
+            let skipped = 0;
+            let failed = 0;
+            let total = 0;
+            let guard = 0;
+            const errorMessages = [];
+            while (guard < 60) {
+              guard++;
+              const res = await apiFetch('/api/import-csv', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ csv, offset, limit: 5, skipDuplicates: true })
+              });
+              const result = await res.json().catch(() => ({}));
+              if (!res.ok || !result.success) {
+                throw new Error(result.message || ('HTTP ' + res.status));
+              }
+              const st = result.stats || {};
+              total = Number(st.total) || total;
+              imported += Number(st.imported) || 0;
+              skipped += Number(st.skipped) || 0;
+              failed += Number(st.failed) || 0;
+              if (Array.isArray(result.errors)) {
+                result.errors.forEach((e) => {
+                  if (errorMessages.length < 5) errorMessages.push('第' + e.row + '行: ' + e.message);
+                });
+              }
+              if (st.done || !st.nextOffset || Number(st.nextOffset) <= offset) break;
+              offset = Number(st.nextOffset);
+              csvBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>导入中 ' + Math.min(offset, total) + '/' + total;
+            }
+            showToast(
+              'CSV 导入完成：共 ' + total + ' 行，导入 ' + imported + '，跳过重复 ' + skipped + '，失败 ' + failed +
+              (errorMessages.length ? '；' + errorMessages.join('；') : ''),
+              failed > 0 ? 'warning' : 'success',
+              6000
+            );
+            csvFileInput.value = '';
+          } catch (e) {
+            if (e && e.message === 'AUTH_EXPIRED') return;
+            console.error(e);
+            showToast('CSV 导入失败: ' + (e.message || e), 'error', 6000);
+          } finally {
+            csvBtn.disabled = false;
+            csvBtn.innerHTML = original;
+          }
+        });
+      }
     })();
   </script>
 </body>
