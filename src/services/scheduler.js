@@ -44,6 +44,7 @@ import {
   getTimestampForTimezoneParts
 } from '../core/time.js';
 import { formatNotificationContent } from './notify/reminder.js';
+import { NOTIFICATION_TITLES, formatNotifyFooter } from './notify/messages.js';
 import { dispatch } from './notify/dispatch.js';
 import { shouldFire } from './notify/reminder-engine.js';
 import { lunarCalendar, lunarBiz } from '../core/lunar.js';
@@ -133,14 +134,15 @@ async function maybeSendMonthlyReport(env, config, subscriptions, now, timezone,
     .map((c) => `${c.category} ¥${(Number(c.amount) || 0).toFixed(2)}`)
     .join('、');
 
-  const title = `月度订阅报表（${ym}）`;
+  const title = `月度订阅报表 - ${ym}`;
   const content = [
-    `## ${title}`,
-    `- 活跃订阅：${activeCount} / ${subscriptions.length}`,
+    `- 订阅情况：活跃 ${activeCount} 个 / 共 ${subscriptions.length} 个`,
     `- 本月已支付：¥${(Number(monthly.amount) || 0).toFixed(2)}`,
     `- 本年度已支付：¥${(Number(yearly.amount) || 0).toFixed(2)}（月均 ¥${(Number(yearly.monthlyAverage) || 0).toFixed(2)}）`,
     `- 未来 7 天待续费：${upcoming.length} 项`,
-    topCategories ? `- 年度分类支出 Top3：${topCategories}` : '- 年度分类支出：暂无'
+    topCategories ? `- 年度分类支出 Top 3：${topCategories}` : '- 年度分类支出 Top 3：暂无',
+    '',
+    formatNotifyFooter(now.utc, timezone)
   ].join('\n');
 
   const result = await dispatch(
@@ -382,7 +384,7 @@ export async function checkExpiringSubscriptions(env) {
       groups.get(signature).items.push(c);
     }
 
-    const title = '订阅到期/续费提醒';
+    const title = NOTIFICATION_TITLES.expiryReminder;
     const dispatchResult = { attempted: 0, successCount: 0, failedCount: 0, channelResults: {} };
 
     for (const group of groups.values()) {

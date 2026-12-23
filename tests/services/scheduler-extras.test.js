@@ -148,6 +148,12 @@ describe('月度报表通知', () => {
     await checkExpiringSubscriptions(env);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(await env.SUBSCRIPTIONS_KV.get('monthly_report:2026-06')).toBeTruthy();
+    const reportBody = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(reportBody.text).toContain('月度订阅报表');
+    expect(reportBody.text).toContain('订阅情况：活跃 1 个 / 共 1 个');
+    expect(reportBody.text).toContain('发送时间：2026\\-06\\-01 08:00');
+    expect(reportBody.text).toContain('当前时区：中国标准时间 \\(UTC\\+8\\)');
+    expect(reportBody.text).not.toContain('##');
 
     // 同一天稍后时段再次执行：不重复发送
     vi.setSystemTime(new Date('2026-06-01T01:00:00.000Z'));

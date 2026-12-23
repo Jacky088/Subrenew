@@ -3,6 +3,7 @@
  * Server酱通知渠道（兼容 Server酱 Max / Server酱 3 / Server酱 Turbo）
  */
 import { ok, fail, errorMessage } from './channel.js';
+import { buildTestNotificationPayload, NOTIFICATION_TITLES } from './messages.js';
 
 const SCX_SENDKEY_RE = /^scx-([1-9][0-9]{0,19})-(.+)$/;
 const SCTP_SENDKEY_RE = /^sctp(\d+)t/;
@@ -85,9 +86,10 @@ export const serverChanChannel = {
     const resolved = resolveServerChanEndpoint(config?.SERVERCHAN_SENDKEY);
     if (!resolved.ok) return fail('serverchan', resolved.error || '配置无效');
 
+    const title = payload.title || NOTIFICATION_TITLES.fallback;
     const body = new URLSearchParams({
-      title: payload.title || '订阅提醒',
-      desp: `## ${payload.title || '订阅提醒'}\n\n${payload.content || ''}`
+      title,
+      desp: `## ${title}\n\n${payload.content || ''}`
     });
 
     try {
@@ -116,10 +118,7 @@ export const serverChanChannel = {
   },
 
   async test(config) {
-    return serverChanChannel.send(
-      { title: '订阅管理 - 测试通知', content: '这是一条 Server酱 测试通知。' },
-      config
-    );
+    return serverChanChannel.send(buildTestNotificationPayload(serverChanChannel.name, config), config);
   }
 };
 

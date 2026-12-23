@@ -6,6 +6,7 @@
  * 关键修复（#81）：订阅名含 `_*` 等特殊字符时不再炸。
  */
 import { escapeMarkdownV2, ok, fail, errorMessage, fetchWithTimeout, redactSecrets } from './channel.js';
+import { buildTestNotificationPayload } from './messages.js';
 
 /**
  * 安全解析 Telegram HTTP 响应（兼容非 JSON 错误页与最小测试桩）。
@@ -123,13 +124,7 @@ export const telegramChannel = {
   },
 
   async test(config) {
-    return telegramChannel.send(
-      {
-        title: '订阅管理 - 测试通知',
-        content: '这是一条来自SubRenew的测试消息。如果你收到此消息，说明 Telegram 配置正常。'
-      },
-      config
-    );
+    return telegramChannel.send(buildTestNotificationPayload(telegramChannel.name, config), config);
   }
 };
 

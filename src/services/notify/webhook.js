@@ -5,7 +5,7 @@
  * 支持自定义请求方法、Header、消息模板（{{title}} / {{content}} / {{tags}} 等）。
  */
 import { ok, fail, errorMessage, fetchWithTimeout, redactSecrets } from './channel.js';
-import { formatLocalDate } from '../../core/time.js';
+import { buildTestNotificationPayload, formatNotifyTime } from './messages.js';
 
 /**
  * 把 value 转成可嵌入 JSON 字符串的安全片段。
@@ -46,7 +46,7 @@ function buildTemplateData(payload, config) {
     : [];
   const tagsBlock = tagsArray.length ? tagsArray.map((t) => `- ${t}`).join('\n') : '';
   const tagsLine = tagsArray.length ? '标签：' + tagsArray.join('、') : '';
-  const timestamp = formatLocalDate(new Date(), config?.TIMEZONE || 'UTC', 'datetime');
+  const timestamp = formatNotifyTime(new Date(), config?.TIMEZONE || 'UTC');
   const formattedMessage = [
     payload.title,
     payload.content,
@@ -147,10 +147,7 @@ export const webhookChannel = {
   },
 
   async test(config) {
-    return webhookChannel.send(
-      { title: '订阅管理 - 测试通知', content: '这是一条 Webhook 测试通知。' },
-      config
-    );
+    return webhookChannel.send(buildTestNotificationPayload(webhookChannel.name, config), config);
   }
 };
 

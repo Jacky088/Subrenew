@@ -19,6 +19,7 @@ import {
   fetchWithTimeout,
   redactSecrets
 } from './channel.js';
+import { buildTestNotificationPayload, NOTIFICATION_TITLES } from './messages.js';
 
 /** @type {import('./channel.js').Channel} */
 export const ntfyChannel = {
@@ -41,10 +42,11 @@ export const ntfyChannel = {
     const topic = String(config.NTFY_TOPIC).trim().replace(/^\/+/, '');
     const url = `${server}/${encodeURIComponent(topic)}`;
 
+    const fallbackTitle = payload.title || NOTIFICATION_TITLES.fallback;
     /** @type {Record<string, string>} */
     const headers = {
       // HTTP 头必须为 ByteString；含中文/Emoji 时按 ntfy 支持的 RFC 2047 UTF-8 Base64 编码
-      Title: encodeRfc2047(payload.title || '订阅提醒'),
+      Title: encodeRfc2047(fallbackTitle),
       'Content-Type': 'text/plain; charset=utf-8'
     };
     const token = config.NTFY_TOKEN ? String(config.NTFY_TOKEN).trim() : '';
@@ -54,7 +56,7 @@ export const ntfyChannel = {
         : `Bearer ${token}`;
     }
 
-    const body = stripMarkdown(payload.content || '') || (payload.title || '通知');
+    const body = stripMarkdown(payload.content || '') || fallbackTitle;
 
     try {
       const r = await fetchWithTimeout(url, {
@@ -75,10 +77,7 @@ export const ntfyChannel = {
   },
 
   async test(config) {
-    return ntfyChannel.send(
-      { title: '订阅管理 - 测试通知', content: '这是一条 ntfy 测试通知。' },
-      config
-    );
+    return ntfyChannel.send(buildTestNotificationPayload(ntfyChannel.name, config), config);
   }
 };
 

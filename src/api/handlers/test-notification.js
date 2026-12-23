@@ -1,23 +1,13 @@
 // @ts-check
 import { getConfig } from '../../data/config.js';
-import { formatTimeInTimezone } from '../../core/time.js';
 import { parseJsonObject, safeErrorMessage } from '../utils.js';
 import { ALL_CHANNELS } from '../../services/notify/dispatch.js';
 import { redactSecrets } from '../../services/notify/channel.js';
-
-const CHANNEL_LABELS = {
-  telegram: 'Telegram 通知',
-  notifyx: 'NotifyX 通知',
-  webhook: 'Webhook 通知',
-  wechatbot: '企业微信机器人通知',
-  email: '邮件通知',
-  bark: 'Bark 通知',
-  gotify: 'Gotify 通知',
-  serverchan: 'Server酱通知',
-  pushplus: 'PushPlus 通知',
-  ntfy: 'ntfy 通知',
-  wpush: 'WPUSH 通知'
-};
+import {
+  getChannelDisplayName,
+  buildTestNotificationTitle,
+  buildTestNotificationContent
+} from '../../services/notify/messages.js';
 
 /**
  * 若请求体把目标 URL 改到了与已保存地址不同的 origin，则禁止继承已保存的敏感凭据，
@@ -112,13 +102,12 @@ async function handleTestNotification(request, env) {
 
     const config = await getConfig(env);
     const timezone = config.TIMEZONE || 'UTC';
-    const sentAt = `${formatTimeInTimezone(new Date(), timezone, 'datetime')} (${timezone})`;
-    const label = CHANNEL_LABELS[type] || type;
+    const displayName = getChannelDisplayName(type);
 
     /** @type {any} */
     let testConfig = { ...config };
-    let title = '测试通知';
-    let content = `这是一条测试通知，用于验证${label}功能是否正常工作。\n\n发送时间: ${sentAt}`;
+    const title = buildTestNotificationTitle(type);
+    const content = buildTestNotificationContent(new Date(), timezone);
 
     if (type === 'telegram') {
       testConfig = {
@@ -212,7 +201,9 @@ async function handleTestNotification(request, env) {
     const result = await channel.send({ title, content }, testConfig);
     const success = !!result.success;
     const safeError = result.error ? redactSecrets(result.error, testConfig) : '请检查配置';
-    const message = success ? `${label}发送成功` : `${label}发送失败: ${safeError}`;
+    const message = success
+      ? `测试通知已发送（${displayName}）`
+      : `测试通知发送失败（${displayName}）：${safeError}`;
 
     return new Response(
       JSON.stringify({ success, message }),
@@ -223,7 +214,7 @@ async function handleTestNotification(request, env) {
     return new Response(
       JSON.stringify({
         success: false,
-        message: '测试通知失败: ' + (await safeErrorMessage(error, env))
+        message: '测试通知发送失败：' + (await safeErrorMessage(error, env))
       }),
       { status: 500, headers: { 'Content-Type': 'application/json' } }
     );

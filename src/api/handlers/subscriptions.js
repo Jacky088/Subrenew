@@ -12,8 +12,9 @@ import {
 import { getConfig } from '../../data/config.js';
 import { sendNotificationToAllChannels } from '../../services/notify/index.js';
 import { lunarCalendar } from '../../core/lunar.js';
-import { formatTimeInTimezone, formatTimezoneDisplay, getTimezoneDateParts } from '../../core/time.js';
+import { getTimezoneDateParts } from '../../core/time.js';
 import { formatAmount } from '../../core/currency-format.js';
+import { formatNotifyDate, formatNotifyFooter, formatPeriodInline } from '../../services/notify/messages.js';
 import { extractTagsFromSubscriptions, parseJsonObject, safeErrorMessage } from '../utils.js';
 
 async function testSingleSubscriptionNotification(id, env) {
@@ -24,38 +25,36 @@ async function testSingleSubscriptionNotification(id, env) {
     }
     const config = await getConfig(env);
 
-    const title = `手动测试通知: ${subscription.name}`;
+    const title = `测试通知 - ${subscription.name}`;
 
     const showLunar = config.SHOW_LUNAR === true;
+    const timezone = config?.TIMEZONE || 'UTC';
     let lunarExpiryText = '';
 
     if (showLunar) {
-      const timezoneForLunar = config?.TIMEZONE || 'UTC';
-      const expiryParts = getTimezoneDateParts(subscription.expiryDate, timezoneForLunar);
+      const expiryParts = getTimezoneDateParts(subscription.expiryDate, timezone);
       const lunarExpiry = lunarCalendar.solar2lunar(expiryParts.year, expiryParts.month, expiryParts.day);
-      lunarExpiryText = lunarExpiry ? ` (农历: ${lunarExpiry.fullStr})` : '';
+      lunarExpiryText = lunarExpiry ? `（农历：${lunarExpiry.fullStr}）` : '';
     }
 
-    const timezone = config?.TIMEZONE || 'UTC';
-    const formattedExpiryDate = formatTimeInTimezone(new Date(subscription.expiryDate), timezone, 'date');
-    const currentTime = formatTimeInTimezone(new Date(), timezone, 'datetime');
-
-    const calendarType = subscription.useLunar ? '农历' : '公历';
-    const autoRenewText = subscription.autoRenew ? '是' : '否';
+    const formattedExpiryDate = formatNotifyDate(new Date(subscription.expiryDate), timezone);
     const formattedAmount = formatAmount(subscription.amount, subscription.currency || 'CNY');
-    const amountText = formattedAmount ? `\n金额: ${formattedAmount}/周期` : '';
 
-    const categoryText = subscription.category ? subscription.category : '未分类';
-
-    const commonContent = `**订阅详情**
-类型: ${subscription.customType || '其他'}${amountText}
-分类: ${categoryText}
-日历类型: ${calendarType}
-到期日期: ${formattedExpiryDate}${lunarExpiryText}
-自动续期: ${autoRenewText}
-备注: ${subscription.notes || '无'}
-发送时间: ${currentTime}
-当前时区: ${formatTimezoneDisplay(timezone)}`;
+    const lines = [
+      `📋 ${subscription.name || '未命名订阅'}`,
+      `到期日期：${formattedExpiryDate}${lunarExpiryText}`,
+      `类型：${subscription.customType || '其他'}${formatPeriodInline(subscription)}`,
+      `分类：${subscription.category || '未分类'}`
+    ];
+    if (formattedAmount) {
+      lines.push(`金额：${formattedAmount}/周期`);
+    }
+    lines.push(`日历类型：${subscription.useLunar ? '农历' : '公历'}`);
+    lines.push(`自动续订：${subscription.autoRenew ? '是' : '否'}`);
+    if (subscription.notes) {
+      lines.push(`备注：${subscription.notes}`);
+    }
+    const commonContent = `${lines.join('\n')}\n\n${formatNotifyFooter(new Date(), timezone)}`;
 
     const tags = extractTagsFromSubscriptions([subscription]);
     const notifyResult = await sendNotificationToAllChannels(title, commonContent, config, '[手动测试]', {
@@ -76,13 +75,13 @@ async function testSingleSubscriptionNotification(id, env) {
     }
 
     if (failedCount > 0) {
-      return { success: true, message: `测试通知已发送：成功 ${successCount} 个，失败 ${failedCount} 个渠道` };
+      return { success: true, message: `测试通知已发送：成功 ${successCount} 个渠道，失败 ${failedCount} 个渠道` };
     }
 
     return { success: true, message: `测试通知发送成功（共 ${successCount} 个渠道）` };
   } catch (error) {
     console.error('[手动测试] 发送失败:', error);
-    return { success: false, message: '发送时发生错误: ' + (await safeErrorMessage(error, env)) };
+    return { success: false, message: '发送时发生错误：' + (await safeErrorMessage(error, env)) };
   }
 }
 

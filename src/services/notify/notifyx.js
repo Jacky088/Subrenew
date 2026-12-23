@@ -3,6 +3,7 @@
  * NotifyX 通知渠道（https://www.notifyx.cn）
  */
 import { ok, fail, errorMessage, fetchWithTimeout, redactSecrets } from './channel.js';
+import { buildTestNotificationPayload, NOTIFICATION_TITLES } from './messages.js';
 
 /** @type {import('./channel.js').Channel} */
 export const notifyxChannel = {
@@ -21,10 +22,11 @@ export const notifyxChannel = {
 
     const apiKey = String(config.NOTIFYX_API_KEY).trim();
     const url = `https://www.notifyx.cn/api/v1/send/${encodeURIComponent(apiKey)}`;
+    const title = payload.title || NOTIFICATION_TITLES.fallback;
     const body = JSON.stringify({
-      title: payload.title || '订阅提醒',
-      content: `## ${payload.title || '订阅提醒'}\n\n${payload.content || ''}`,
-      description: '订阅提醒'
+      title,
+      content: `## ${title}\n\n${payload.content || ''}`,
+      description: title
     });
 
     try {
@@ -47,10 +49,7 @@ export const notifyxChannel = {
   },
 
   async test(config) {
-    return notifyxChannel.send(
-      { title: '订阅管理 - 测试通知', content: '这是一条 NotifyX 测试通知。' },
-      config
-    );
+    return notifyxChannel.send(buildTestNotificationPayload(notifyxChannel.name, config), config);
   }
 };
 

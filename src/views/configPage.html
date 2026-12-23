@@ -387,7 +387,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testTelegramBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 Telegram 通知
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -407,7 +407,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testNotifyXBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 NotifyX 通知
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -453,7 +453,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testWebhookBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 Webhook 通知
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -495,7 +495,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testWechatBotBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 企业微信机器人
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -532,7 +532,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testEmailBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 邮件通知
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -567,7 +567,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testBarkBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 Bark 通知
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -593,7 +593,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testGotifyBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 Gotify 通知
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -624,7 +624,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testNtfyBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 ntfy 通知
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -646,7 +646,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testServerchanBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 Server酱 通知
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -682,7 +682,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testPushplusBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 PushPlus 通知
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -725,7 +725,7 @@
             </div>
             <div class="flex justify-end">
               <button type="button" id="testWpushBtn" class="btn-secondary text-white px-4 py-2 rounded-md text-sm font-medium">
-                <i class="fas fa-paper-plane mr-2"></i>测试 WPUSH 通知
+                <i class="fas fa-paper-plane mr-2"></i>发送测试通知
               </button>
             </div>
           </div>
@@ -1380,15 +1380,15 @@
       const serviceName = type === 'telegram' ? 'Telegram' :
                           type === 'notifyx' ? 'NotifyX' :
                           type === 'wechatbot' ? '企业微信机器人' :
-                          type === 'email' ? '邮件通知' :
+                          type === 'email' ? '邮件' :
                           type === 'bark' ? 'Bark' :
                           type === 'gotify' ? 'Gotify' :
                           type === 'serverchan' ? 'Server酱' :
                           type === 'pushplus' ? 'PushPlus' :
                           type === 'ntfy' ? 'ntfy' :
-                          type === 'wpush' ? 'WPUSH' : 'Webhook 通知';
+                          type === 'wpush' ? 'WPUSH' : 'Webhook';
 
-      button.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>测试中...';
+      button.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>发送中...';
       button.disabled = true;
 
       const config = {};
@@ -1480,14 +1480,14 @@
         }
 
         if (response.ok && result.success) {
-          showToast(serviceName + ' 通知测试成功！', 'success');
+          showToast(result.message || ('测试通知已发送（' + serviceName + '）'), 'success');
         } else {
-          const message = (result && result.message) ? result.message : ('HTTP ' + response.status);
-          showToast(serviceName + ' 通知测试失败: ' + message, 'error', 4500);
+          const message = (result && result.message) ? result.message : ('测试通知发送失败（' + serviceName + '）：HTTP ' + response.status);
+          showToast(message, 'error', 4500);
         }
       } catch (error) {
         console.error('测试通知失败:', error);
-        showToast(serviceName + ' 测试失败，请检查网络后重试', 'error');
+        showToast('测试通知发送失败（' + serviceName + '）：请检查网络后重试', 'error');
       } finally {
         button.innerHTML = originalContent;
         button.disabled = false;

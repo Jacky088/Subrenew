@@ -10,9 +10,27 @@
 [![Channels](https://img.shields.io/badge/Notify-11%20Channels-6366F1)](#-通知渠道)
 [![License](https://img.shields.io/badge/License-MIT-10B981)](https://opensource.org/licenses/MIT)
 
-[功能特性](#-功能特性) · [快速开始](#-快速开始) · [部署](#-部署) · [安全与登录](#-安全与登录) · [使用指南](#-使用指南) · [常见问题](#-常见问题) · [开发](#-开发)
+[功能特性](#-功能特性) · [界面预览](#-界面预览) · [快速开始](#-快速开始) · [部署](#-部署) · [安全与登录](#-安全与登录) · [使用指南](#-使用指南) · [常见问题](#-常见问题) · [开发](#-开发)
 
 </div>
+
+---
+
+## 🖼️ 界面预览
+
+| 仪表盘 | 订阅列表 |
+| :---: | :---: |
+| ![仪表盘](screenshots/dashboard.png) | ![订阅列表](screenshots/subscriptions.png) |
+
+| 系统配置 | 通知渠道配置 |
+| :---: | :---: |
+| ![系统配置](screenshots/config.png) | ![通知渠道配置](screenshots/channels.png) |
+
+| 通知历史 | 深色模式 |
+| :---: | :---: |
+| ![通知历史](screenshots/notify-logs.png) | ![深色模式](screenshots/dark.png) |
+
+> 以上截图使用演示数据，仅用于展示界面效果。
 
 ---
 

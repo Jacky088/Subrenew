@@ -5,6 +5,7 @@
  * 支持 text / markdown 两种消息格式，可配置 @所有人 / @手机号。
  */
 import { ok, fail, errorMessage, stripMarkdown, fetchWithTimeout, redactSecrets } from './channel.js';
+import { buildTestNotificationPayload } from './messages.js';
 
 /** @type {import('./channel.js').Channel} */
 export const wecomChannel = {
@@ -77,10 +78,7 @@ export const wecomChannel = {
   },
 
   async test(config) {
-    return wecomChannel.send(
-      { title: '订阅管理 - 测试通知', content: '这是一条企业微信测试通知。' },
-      config
-    );
+    return wecomChannel.send(buildTestNotificationPayload(wecomChannel.name, config), config);
   }
 };
 

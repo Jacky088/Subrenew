@@ -3,6 +3,7 @@ import { constantTimeEqual } from '../../core/auth.js';
 import { parseJsonObject } from '../utils.js';
 import { withKvLock } from '../../data/kv-lock.js';
 import { sendNotificationToAllChannels } from '../../services/notify/index.js';
+import { NOTIFICATION_TITLES } from '../../services/notify/messages.js';
 
 const MAX_FAILED_ATTEMPTS = 20;
 const ATTEMPT_WINDOW_SEC = 300;
@@ -56,7 +57,7 @@ async function handleThirdPartyNotify(request, env, config, url) {
   if (!tokenOk) {
     const blocked = await recordInvalidToken(env, request);
     return new Response(
-      JSON.stringify({ message: blocked ? '尝试次数过多，请稍后再试' : '访问未授权，令牌无效或缺失' }),
+      JSON.stringify({ message: blocked ? '尝试次数过多，请稍后再试' : '访问未授权：令牌无效或缺失' }),
       { status: blocked ? 429 : 401, headers: { 'Content-Type': 'application/json' } }
     );
   }
@@ -78,7 +79,7 @@ async function handleThirdPartyNotify(request, env, config, url) {
     }
     const body = parsed.data;
 
-    const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : '第三方通知';
+    const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : NOTIFICATION_TITLES.thirdPartyDefault;
     const content = typeof body.content === 'string' ? body.content : '';
 
     if (!content.trim()) {

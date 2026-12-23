@@ -1,9 +1,10 @@
-import { formatTimeInTimezone, formatTimezoneDisplay, getTimezoneDateParts } from '../../core/time.js';
+import { getTimezoneDateParts } from '../../core/time.js';
 import { lunarCalendar } from '../../core/lunar.js';
 import { formatAmount } from '../../core/currency-format.js';
+import { formatNotifyDate, formatNotifyFooter, formatPeriodInline } from './messages.js';
 
 /**
- * 按用户时区把到期日转成农历展示文案，避免用 Date 本地分量导致差一天。
+ * 按用户时区把到期日转成农历内联标注，避免用 Date 本地分量导致差一天。
  *
  * @param {Date | string | number} expiry
  * @param {string} timezone
@@ -12,7 +13,7 @@ import { formatAmount } from '../../core/currency-format.js';
 function formatLunarExpiryText(expiry, timezone) {
   const parts = getTimezoneDateParts(expiry, timezone || 'UTC');
   const lunarExpiry = lunarCalendar.solar2lunar(parts.year, parts.month, parts.day);
-  return lunarExpiry ? `\n农历日期: ${lunarExpiry.fullStr}` : '';
+  return lunarExpiry ? `（农历：${lunarExpiry.fullStr}）` : '';
 }
 
 function resolveReminderSetting(subscription) {
@@ -70,70 +71,64 @@ function formatMatchedReminderRule(rule) {
   return `提前 ${rule.value} ${rule.unit === 'hours' ? '小时' : '天'}`;
 }
 
+function formatReminderStrategy(sub) {
+  if (sub.matchedReminderRule) {
+    return formatMatchedReminderRule(sub.matchedReminderRule);
+  }
+  const setting = resolveReminderSetting(sub);
+  if (setting.value === 0) {
+    return setting.unit === 'hour' ? '到期当小时' : '到期当天';
+  }
+  return `提前 ${setting.value} ${setting.unit === 'hour' ? '小时' : '天'}`;
+}
+
+function formatExpiryStatus(sub) {
+  const days = Number.isFinite(Number(sub.daysRemaining)) ? Number(sub.daysRemaining) : 0;
+  const hours = Number(sub.hoursRemaining);
+  if (days > 0) {
+    return { emoji: '📅', text: `还有 ${days} 天到期` };
+  }
+  if (days === 0) {
+    if (Number.isFinite(hours) && hours < 0) {
+      return { emoji: '🚨', text: '今天已过期' };
+    }
+    return { emoji: '⚠️', text: '今天到期' };
+  }
+  return { emoji: '🚨', text: `已过期 ${Math.abs(days)} 天` };
+}
+
 function formatNotificationContent(subscriptions, config) {
   const showLunar = config.SHOW_LUNAR === true;
   const timezone = config?.TIMEZONE || 'UTC';
-  let content = '';
+  const blocks = [];
 
   for (const sub of subscriptions) {
-    const typeText = sub.customType || '其他';
-    const periodText = (sub.periodValue && sub.periodUnit) ? `(周期: ${sub.periodValue} ${ { day: '天', month: '月', year: '年' }[sub.periodUnit] || sub.periodUnit})` : '';
-    const categoryText = sub.category ? sub.category : '未分类';
-    const reminderSetting = sub.matchedReminderRule ? null : resolveReminderSetting(sub);
-
+    const status = formatExpiryStatus(sub);
     const expiryDateObj = new Date(sub.expiryDate);
-    const formattedExpiryDate = formatTimeInTimezone(expiryDateObj, timezone, 'date');
-
-    let lunarExpiryText = '';
-    if (showLunar) {
-      lunarExpiryText = formatLunarExpiryText(expiryDateObj, timezone);
-    }
-
-    let statusText = '';
-    let statusEmoji = '';
-    if (sub.daysRemaining === 0) {
-      statusEmoji = '⚠️';
-      statusText = '今天到期！';
-    } else if (sub.daysRemaining < 0) {
-      statusEmoji = '🚨';
-      statusText = `已过期 ${Math.abs(sub.daysRemaining)} 天`;
-    } else {
-      statusEmoji = '📅';
-      statusText = `将在 ${sub.daysRemaining} 天后到期`;
-    }
-
-    const reminderSuffix = reminderSetting?.value === 0
-      ? '（仅到期时提醒）'
-      : (reminderSetting?.unit === 'hour' ? '（小时级提醒）' : '');
-    const reminderText = sub.matchedReminderRule
-      ? `提醒策略: ${formatMatchedReminderRule(sub.matchedReminderRule)}`
-      : `提醒策略: 提前 ${reminderSetting.value} ${reminderSetting.unit === 'hour' ? '小时' : '天'}${reminderSuffix}`;
-
-    const calendarType = sub.useLunar ? '农历' : '公历';
-    const autoRenewText = sub.autoRenew ? '是' : '否';
+    const formattedExpiryDate = formatNotifyDate(expiryDateObj, timezone);
+    const lunarExpiryText = showLunar ? formatLunarExpiryText(expiryDateObj, timezone) : '';
     const formattedAmount = formatAmount(sub.amount, sub.currency || 'CNY');
-    const amountText = formattedAmount ? `\n金额: ${formattedAmount}/周期` : '';
 
-    const subscriptionContent = `${statusEmoji} **${sub.name}**
-类型: ${typeText} ${periodText}
-分类: ${categoryText}${amountText}
-日历类型: ${calendarType}
-到期日期: ${formattedExpiryDate}${lunarExpiryText}
-自动续期: ${autoRenewText}
-${reminderText}
-到期状态: ${statusText}`;
-
-    let finalContent = sub.notes ? 
-      subscriptionContent + `\n备注: ${sub.notes}` : 
-      subscriptionContent;
-
-    content += finalContent + '\n\n';
+    const lines = [
+      `${status.emoji} ${sub.name || '未命名订阅'}`,
+      `到期状态：${status.text}`,
+      `到期日期：${formattedExpiryDate}${lunarExpiryText}`,
+      `类型：${sub.customType || '其他'}${formatPeriodInline(sub)}`,
+      `分类：${sub.category || '未分类'}`
+    ];
+    if (formattedAmount) {
+      lines.push(`金额：${formattedAmount}/周期`);
+    }
+    lines.push(`日历类型：${sub.useLunar ? '农历' : '公历'}`);
+    lines.push(`自动续订：${sub.autoRenew ? '是' : '否'}`);
+    lines.push(`提醒策略：${formatReminderStrategy(sub)}`);
+    if (sub.notes) {
+      lines.push(`备注：${sub.notes}`);
+    }
+    blocks.push(lines.join('\n'));
   }
 
-  const currentTime = formatTimeInTimezone(new Date(), timezone, 'datetime');
-  content += `发送时间: ${currentTime}\n当前时区: ${formatTimezoneDisplay(timezone)}`;
-
-  return content;
+  return `${blocks.join('\n\n')}\n\n${formatNotifyFooter(new Date(), timezone)}`;
 }
 
 export { resolveReminderSetting, shouldTriggerReminder, formatNotificationContent };

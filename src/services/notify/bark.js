@@ -15,6 +15,7 @@ import {
   fetchWithTimeout,
   redactSecrets
 } from './channel.js';
+import { buildTestNotificationPayload } from './messages.js';
 
 /** @type {import('./channel.js').Channel} */
 export const barkChannel = {
@@ -106,10 +107,7 @@ export const barkChannel = {
   },
 
   async test(config) {
-    return barkChannel.send(
-      { title: '订阅管理 - 测试通知', content: '这是一条 Bark 测试通知。' },
-      config
-    );
+    return barkChannel.send(buildTestNotificationPayload(barkChannel.name, config), config);
   }
 };
 

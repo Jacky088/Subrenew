@@ -3,6 +3,7 @@
  * Gotify 通知渠道（自托管）
  */
 import { ok, fail, errorMessage, stripMarkdown, fetchWithTimeout, redactSecrets } from './channel.js';
+import { buildTestNotificationPayload, NOTIFICATION_TITLES } from './messages.js';
 
 /** @type {import('./channel.js').Channel} */
 export const gotifyChannel = {
@@ -41,7 +42,7 @@ export const gotifyChannel = {
           'X-Gotify-Key': token
         },
         body: JSON.stringify({
-          title: payload.title || '通知',
+          title: payload.title || NOTIFICATION_TITLES.fallback,
           message: stripMarkdown(payload.content) || '',
           priority: 5
         })
@@ -57,10 +58,7 @@ export const gotifyChannel = {
   },
 
   async test(config) {
-    return gotifyChannel.send(
-      { title: '订阅管理 - 测试通知', content: '这是一条 Gotify 测试通知。' },
-      config
-    );
+    return gotifyChannel.send(buildTestNotificationPayload(gotifyChannel.name, config), config);
   }
 };
 

@@ -3,21 +3,19 @@
  * 邮件通知渠道（Resend API）
  */
 import { ok, fail, errorMessage, stripMarkdown, fetchWithTimeout, redactSecrets } from './channel.js';
-import { formatLocalDate } from '../../core/time.js';
+import { buildTestNotificationPayload } from './messages.js';
 
 /**
  * 构造 HTML 模板。
  * @param {string} title
  * @param {string} content
- * @param {string} timezone
  */
-function buildHtml(title, content, timezone) {
+function buildHtml(title, content) {
   const safe = (s) =>
     String(s).replace(
       /[&<>"']/g,
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c)
     );
-  const ts = formatLocalDate(new Date(), timezone || 'UTC', 'datetime');
   return `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${safe(title)}</title>
 <style>
@@ -31,12 +29,11 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
 </style></head>
 <body>
 <div class="container">
-  <div class="header"><h1>📅 ${safe(title)}</h1></div>
+  <div class="header"><h1>🔔 ${safe(title)}</h1></div>
   <div class="content">
     <div class="highlight">${safe(stripMarkdown(content)).replace(/\n/g, '<br>')}</div>
-    <p style="color:#666;line-height:1.6;">此邮件由SubRenew自动发送，请及时处理相关订阅事务。</p>
   </div>
-  <div class="footer"><p>SubRenew | 发送时间: ${safe(ts)}</p></div>
+  <div class="footer"><p>此邮件由 SubRenew 自动发送。</p></div>
 </div>
 </body></html>`;
 }
@@ -84,7 +81,7 @@ export const emailChannel = {
           from: fromEmail,
           to: recipients.length === 1 ? recipients[0] : recipients,
           subject: payload.title,
-          html: buildHtml(payload.title, payload.content, config.TIMEZONE),
+          html: buildHtml(payload.title, payload.content),
           text: stripMarkdown(payload.content)
         })
       });
@@ -98,10 +95,7 @@ export const emailChannel = {
   },
 
   async test(config) {
-    return emailChannel.send(
-      { title: '订阅管理 - 测试通知', content: '这是一条邮件测试通知。' },
-      config
-    );
+    return emailChannel.send(buildTestNotificationPayload(emailChannel.name, config), config);
   }
 };
 

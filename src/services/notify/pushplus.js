@@ -3,6 +3,7 @@
  * PushPlus 通知渠道
  */
 import { ok, fail, errorMessage, fetchWithTimeout, redactSecrets } from './channel.js';
+import { buildTestNotificationPayload, NOTIFICATION_TITLES } from './messages.js';
 
 /** @type {import('./channel.js').Channel} */
 export const pushplusChannel = {
@@ -19,11 +20,12 @@ export const pushplusChannel = {
     const v = pushplusChannel.validateConfig(config);
     if (!v.ok) return fail('pushplus', v.error || '配置无效');
 
+    const title = payload.title || NOTIFICATION_TITLES.fallback;
     /** @type {Record<string, any>} */
     const body = {
       token: String(config.PUSHPLUS_TOKEN).trim(),
-      title: payload.title || '订阅提醒',
-      content: `## ${payload.title || '订阅提醒'}\n\n${payload.content || ''}`,
+      title,
+      content: `## ${title}\n\n${payload.content || ''}`,
       template: 'markdown'
     };
     if (config.PUSHPLUS_TOPIC && String(config.PUSHPLUS_TOPIC).trim()) {
@@ -53,10 +55,7 @@ export const pushplusChannel = {
   },
 
   async test(config) {
-    return pushplusChannel.send(
-      { title: '订阅管理 - 测试通知', content: '这是一条 PushPlus 测试通知。' },
-      config
-    );
+    return pushplusChannel.send(buildTestNotificationPayload(pushplusChannel.name, config), config);
   }
 };
 
