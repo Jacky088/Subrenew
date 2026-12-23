@@ -3,7 +3,7 @@
  * 新功能 UI 元素回归检查
  */
 import { describe, it, expect } from 'vitest';
-import { adminPage, configPage, dashboardPage } from '../../src/views/pages.js';
+import { adminPage, configPage, dashboardPage, loginPage, changePasswordPage } from '../../src/views/pages.js';
 
 describe('新功能 UI 集成', () => {
   it('订阅编辑弹窗包含提醒暂停与管理/取消链接字段并随表单提交', () => {
@@ -28,5 +28,36 @@ describe('新功能 UI 集成', () => {
   it('仪表盘展示未来 30 天应缴金额', () => {
     expect(dashboardPage()).toContain('next30DaysDue');
     expect(dashboardPage()).toContain('未来30天应缴');
+  });
+
+  it('品牌统一为 SubRenew，所有页面注入 favicon 与 SubRenew 标题', () => {
+    for (const html of [adminPage, configPage, dashboardPage(), loginPage, changePasswordPage]) {
+      expect(html).toContain('rel="icon" type="image/svg+xml" href="/favicon.svg"');
+      expect(html).toContain('· SubRenew</title>');
+      expect(html).not.toContain('SubsTracker');
+    }
+    expect(adminPage).toContain('SubRenew<small>订阅提醒</small>');
+  });
+
+  it('登录页不再显示默认账号密码提示，默认密码登录跳转强制改密页', () => {
+    expect(loginPage).not.toContain('若仍使用默认账号');
+    expect(loginPage).toContain("result.mustChangePassword ? '/admin/change-password' : '/admin'");
+    expect(changePasswordPage).toContain('修改初始密码');
+    expect(changePasswordPage).toContain("fetch('/api/change-password'");
+  });
+
+  it('订阅标签：自动续订图标收进周期胶囊，模式胶囊自带循环/重置图标', () => {
+    expect(adminPage).toContain('ui-tag-icon is-on');
+    expect(adminPage).toContain('ui-tag-icon is-off');
+    expect(adminPage).toContain('fa-undo');
+    expect(adminPage).toContain("const modeIcon = modeIsReset ? 'fa-undo' : 'fa-sync-alt';");
+    expect(adminPage).not.toContain('ui-tag-pair');
+  });
+
+  it('系统配置页宽屏双列布局容器存在', () => {
+    expect(configPage).toContain('class="config-top-grid"');
+    expect(configPage).toContain('class="config-options-grid"');
+    expect(configPage).toContain('class="config-channels-grid"');
+    expect(configPage).toContain('config-section-wide');
   });
 });

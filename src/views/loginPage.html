@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>订阅管理系统</title>
+  <title>SubRenew</title>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet" integrity="sha384-HtMZLkYo+pR5/u7zCzXxMJP6QoNnQJt1qkHM0EaOPvGDIzaVZbmYr/TlvUZ/sKAg" crossorigin="anonymous" referrerpolicy="no-referrer">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet" integrity="sha384-5e2ESR8Ycmos6g3gAKr1Jvwye8sW4U1u/cAKulfVJnkakCcMqhOudbtPnvJ+nbv7" crossorigin="anonymous" referrerpolicy="no-referrer">
   ${themeResources}  <style>
@@ -44,7 +44,7 @@
   </button>
   <div class="login-box p-6 sm:p-8 rounded-xl w-full max-w-md">
     <div class="text-center mb-8">
-      <h1 class="text-2xl font-bold text-gray-800"><i class="fas fa-calendar-check mr-2"></i>订阅管理系统</h1>
+      <h1 class="text-2xl font-bold text-gray-800"><i class="fas fa-calendar-check mr-2"></i>SubRenew</h1>
       <p class="text-gray-600 mt-2">登录管理您的订阅提醒</p>
     </div>
     
@@ -71,9 +71,6 @@
       </button>
       
       <div id="errorMsg" class="text-red-500 text-center text-sm min-h-5" role="alert"></div>
-      <p class="text-xs text-yellow-700 text-center mt-3 leading-relaxed">
-        若仍使用默认账号 <code>admin</code> / <code>password</code>，登录后请立即在「系统配置」修改密码。
-      </p>
     </form>
   </div>
 
@@ -100,7 +97,7 @@
         const result = await response.json().catch(() => ({}));
         
         if (response.ok && result.success) {
-          window.location.href = '/admin';
+          window.location.href = result.mustChangePassword ? '/admin/change-password' : '/admin';
         } else {
           errorEl.textContent = result.message || ('登录失败 (HTTP ' + response.status + ')');
           button.innerHTML = originalContent;

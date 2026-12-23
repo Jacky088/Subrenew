@@ -1,10 +1,20 @@
 import { generateJWT, verifyJWT, constantTimeEqual } from '../../core/auth.js';
-import { getConfig } from '../../data/config.js';
-import { getCookieValue, parseJsonObject } from '../utils.js';
+import { getConfig, setConfig } from '../../data/config.js';
+import { getCookieValue, parseJsonObject, generateRandomSecret, safeErrorMessage } from '../utils.js';
 import { withKvLock } from '../../data/kv-lock.js';
 
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_SECONDS = 300; // 5 分钟
+const MIN_PASSWORD_LENGTH = 8;
+
+/**
+ * 是否仍在使用初始化默认密码（admin / password 中的 password）。
+ * @param {any} config
+ * @returns {boolean}
+ */
+function isDefaultAdminPassword(config) {
+  return String(config && config.ADMIN_PASSWORD !== undefined ? config.ADMIN_PASSWORD : '') === 'password';
+}
 
 function getClientIp(request) {
   const cfIp = request.headers.get('CF-Connecting-IP');
@@ -67,9 +77,10 @@ async function handleLogin(request, env) {
   if (userOk && passOk) {
     await clearAttempts(env, ip);
     const token = await generateJWT(username, config.JWT_SECRET);
+    const mustChangePassword = isDefaultAdminPassword(config);
 
     return new Response(
-      JSON.stringify({ success: true }),
+      JSON.stringify({ success: true, mustChangePassword }),
       {
         headers: {
           'Content-Type': 'application/json',
@@ -101,6 +112,88 @@ function handleLogout() {
   });
 }
 
+/**
+ * 修改管理员密码（默认密码强制修改流程使用）。
+ * 成功后轮换 JWT_SECRET 并重新签发当前会话 Cookie，旧会话立即失效。
+ *
+ * @param {Request} request
+ * @param {{ SUBSCRIPTIONS_KV: KVNamespace }} env
+ */
+async function handleChangePassword(request, env) {
+  try {
+    const parsed = await parseJsonObject(request);
+    if (!parsed.ok) {
+      return new Response(
+        JSON.stringify({ success: false, message: '请求体不是合法 JSON 对象' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    const body = parsed.data;
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
+    const hasConfirm = body.confirmPassword !== undefined && body.confirmPassword !== null;
+    const confirmPassword = hasConfirm ? String(body.confirmPassword).trim() : newPassword;
+
+    if (!newPassword) {
+      return new Response(
+        JSON.stringify({ success: false, message: '请输入新密码' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      return new Response(
+        JSON.stringify({ success: false, message: `新密码长度至少 ${MIN_PASSWORD_LENGTH} 位` }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (newPassword === 'password') {
+      return new Response(
+        JSON.stringify({ success: false, message: '新密码不能使用默认密码' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (newPassword !== confirmPassword) {
+      return new Response(
+        JSON.stringify({ success: false, message: '两次输入的新密码不一致' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const config = await getConfig(env);
+    if (newPassword === String(config.ADMIN_USERNAME || '')) {
+      return new Response(
+        JSON.stringify({ success: false, message: '新密码不能与用户名相同' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (newPassword === String(config.ADMIN_PASSWORD || '')) {
+      return new Response(
+        JSON.stringify({ success: false, message: '新密码不能与当前密码相同' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const nextConfig = {
+      ...config,
+      ADMIN_PASSWORD: newPassword,
+      JWT_SECRET: generateRandomSecret()
+    };
+    await setConfig(env, nextConfig);
+    const token = await generateJWT(nextConfig.ADMIN_USERNAME, nextConfig.JWT_SECRET);
+    return new Response(JSON.stringify({ success: true, message: '密码修改成功' }), {
+      headers: {
+        'Content-Type': 'application/json',
+        'Set-Cookie': buildAuthCookie(token)
+      }
+    });
+  } catch (error) {
+    console.error('[auth] 修改密码失败:', error);
+    return new Response(
+      JSON.stringify({ success: false, message: '修改密码失败: ' + (await safeErrorMessage(error, env)) }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+}
+
 async function getUserFromRequest(request, env, preloadedConfig = null) {
   const token = getCookieValue(request.headers.get('Cookie'), 'token');
   const config = preloadedConfig || (await getConfig(env));
@@ -110,4 +203,11 @@ async function getUserFromRequest(request, env, preloadedConfig = null) {
   return { user, config };
 }
 
-export { handleLogin, handleLogout, getUserFromRequest, buildAuthCookie };
+export {
+  handleLogin,
+  handleLogout,
+  handleChangePassword,
+  isDefaultAdminPassword,
+  getUserFromRequest,
+  buildAuthCookie
+};

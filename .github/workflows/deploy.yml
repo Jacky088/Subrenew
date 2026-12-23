@@ -6,7 +6,7 @@ on:
   workflow_dispatch: # 允许手动触发
 
 concurrency:
-  group: substracker-deploy-${{ github.ref }}
+  group: subrenew-deploy-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

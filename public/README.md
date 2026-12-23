@@ -6,6 +6,7 @@ Workers Assets 静态资源目录。客户端 JS / CSS / 独立 HTML 页面放�
 - `public/js/lib/*.js`  → 浏览器访问 `/js/lib/<name>.js`
 - `public/js/pages/*.js` → 浏览器访问 `/js/pages/<name>.js`
 - `public/css/*.css`    → 浏览器访问 `/css/<name>.css`
+- `public/favicon.svg`  → 浏览器访问 `/favicon.svg`（各页面统一注入的站点图标）
 
 注意事项：
 

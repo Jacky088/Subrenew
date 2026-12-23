@@ -1,4 +1,4 @@
-import { handleLogin, handleLogout, getUserFromRequest } from './handlers/auth.js';
+import { handleLogin, handleLogout, handleChangePassword, isDefaultAdminPassword, getUserFromRequest } from './handlers/auth.js';
 import { handleGetConfig, handleUpdateConfig } from './handlers/config.js';
 import { handleDashboardStats } from './handlers/dashboard.js';
 import { handleThirdPartyNotify } from './handlers/notify.js';
@@ -34,6 +34,27 @@ async function handleApiRequest(request, env) {
     return new Response(
       JSON.stringify({ success: false, message: '未授权访问' }),
       { status: 401, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+
+  // 修改管理员密码（默认密码强制修改流程）
+  if (path === '/change-password') {
+    if (method === 'POST') return handleChangePassword(request, env);
+    return new Response(
+      JSON.stringify({ success: false, message: 'Method Not Allowed' }),
+      { status: 405, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+
+  // 仍在使用默认密码时，仅允许修改密码与退出登录，其余 API 一律拒绝
+  if (isDefaultAdminPassword(config)) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        message: '请先修改默认管理员密码',
+        code: 'PASSWORD_CHANGE_REQUIRED'
+      }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } }
     );
   }
 

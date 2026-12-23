@@ -27,12 +27,12 @@ async function clearKv() {
 async function loginCookie() {
   await env.SUBSCRIPTIONS_KV.put(
     'config',
-    JSON.stringify({ ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'password', JWT_SECRET: 'k' })
+    JSON.stringify({ ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'test-password-123', JWT_SECRET: 'k' })
   );
   const res = await app.request('/api/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'admin', password: 'password' })
+    body: JSON.stringify({ username: 'admin', password: 'test-password-123' })
   }, env);
   return res.headers.get('Set-Cookie')?.split(';')[0] || '';
 }

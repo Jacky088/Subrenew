@@ -259,7 +259,7 @@ async function handleExportCsv(env) {
   }
 
   const body = '\uFEFF' + lines.join('\r\n') + '\r\n';
-  const filename = `substracker-subscriptions-${new Date().toISOString().slice(0, 10)}.csv`;
+  const filename = `subrenew-subscriptions-${new Date().toISOString().slice(0, 10)}.csv`;
   return new Response(body, {
     status: 200,
     headers: {
@@ -281,7 +281,7 @@ async function handleExportIcs(env) {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//SubsTracker//Subscription Calendar//ZH',
+    'PRODID:-//SubRenew//Subscription Calendar//ZH',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'X-WR-CALNAME:订阅到期提醒'
@@ -304,6 +304,7 @@ async function handleExportIcs(env) {
     if (sub.cancelUrl) descriptionParts.push(`取消：${sub.cancelUrl}`);
     lines.push(
       'BEGIN:VEVENT',
+      // UID 后缀保持历史值，避免已导入日历的客户端重复创建事件
       `UID:${sub.id}@substracker`,
       `DTSTAMP:${nowStamp}`,
       `DTSTART;VALUE=DATE:${icsDate(start, timezone)}`,
@@ -320,7 +321,7 @@ async function handleExportIcs(env) {
   }
   lines.push('END:VCALENDAR');
 
-  const filename = `substracker-calendar-${new Date().toISOString().slice(0, 10)}.ics`;
+  const filename = `subrenew-calendar-${new Date().toISOString().slice(0, 10)}.ics`;
   return new Response(lines.join('\r\n') + '\r\n', {
     status: 200,
     headers: {

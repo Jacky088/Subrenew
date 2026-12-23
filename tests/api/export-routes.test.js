@@ -19,7 +19,7 @@ async function loginCookie(extraConfig = {}) {
     'config',
     JSON.stringify({
       ADMIN_USERNAME: 'admin',
-      ADMIN_PASSWORD: 'password',
+      ADMIN_PASSWORD: 'test-password-123',
       JWT_SECRET: 'export-test-secret',
       TIMEZONE: 'Asia/Shanghai',
       ...extraConfig
@@ -30,7 +30,7 @@ async function loginCookie(extraConfig = {}) {
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'password' })
+      body: JSON.stringify({ username: 'admin', password: 'test-password-123' })
     },
     env
   );
@@ -87,6 +87,7 @@ describe('GET /api/export.csv', () => {
     const res = await app.request('/api/export.csv', { headers: { Cookie: cookie } }, env);
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toContain('text/csv');
+    expect(res.headers.get('Content-Disposition')).toContain('subrenew-subscriptions-');
     const text = await res.text();
     expect(text.charCodeAt(0)).toBe(0xfeff);
     const lines = text.replace(/^\uFEFF/, '').split('\r\n').filter(Boolean);
@@ -131,7 +132,9 @@ describe('GET /api/calendar.ics', () => {
     const res = await app.request('/api/calendar.ics', { headers: { Cookie: cookie } }, env);
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toContain('text/calendar');
+    expect(res.headers.get('Content-Disposition')).toContain('subrenew-calendar-');
     const text = await res.text();
+    expect(text).toContain('PRODID:-//SubRenew//Subscription Calendar//ZH');
     expect(text).toContain('BEGIN:VCALENDAR');
     expect(text).toContain('END:VCALENDAR');
     expect(text).toContain('BEGIN:VEVENT');

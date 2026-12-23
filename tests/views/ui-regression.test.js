@@ -13,7 +13,8 @@ import {
   adminPage,
   configPage,
   dashboardPage,
-  notifyLogsPage
+  notifyLogsPage,
+  changePasswordPage
 } from '../../src/views/pages.js';
 import apiClientSource from '../../public/js/lib/api-client.js?raw';
 
@@ -40,6 +41,7 @@ afterEach(() => {
 describe('全部视图内联脚本语法校验', () => {
   const pages = [
     ['loginPage', loginPage],
+    ['changePasswordPage', changePasswordPage],
     ['adminPage', adminPage],
     ['configPage', configPage],
     ['dashboardPage', dashboardPage()],

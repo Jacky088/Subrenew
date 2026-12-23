@@ -55,12 +55,12 @@ describe('Hono app 路由兼容', () => {
     // 配置默认管理员
     await env.SUBSCRIPTIONS_KV.put(
       'config',
-      JSON.stringify({ ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'password', JWT_SECRET: 'k' })
+      JSON.stringify({ ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'test-password-123', JWT_SECRET: 'k' })
     );
     const res = await app.request('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'password' })
+      body: JSON.stringify({ username: 'admin', password: 'test-password-123' })
     }, env);
     expect(res.status).toBe(200);
     const json = await res.json();
@@ -77,12 +77,12 @@ describe('Hono app 路由兼容', () => {
     // 先登录拿 cookie
     await env.SUBSCRIPTIONS_KV.put(
       'config',
-      JSON.stringify({ ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'password', JWT_SECRET: 'k' })
+      JSON.stringify({ ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'test-password-123', JWT_SECRET: 'k' })
     );
     const loginRes = await app.request('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'password' })
+      body: JSON.stringify({ username: 'admin', password: 'test-password-123' })
     }, env);
     const cookie = loginRes.headers.get('Set-Cookie')?.split(';')[0] || '';
 

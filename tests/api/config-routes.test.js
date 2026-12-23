@@ -18,7 +18,7 @@ async function loginCookie() {
     'config',
     JSON.stringify({
       ADMIN_USERNAME: 'admin',
-      ADMIN_PASSWORD: 'password',
+      ADMIN_PASSWORD: 'test-password-123',
       JWT_SECRET: 'secret-jwt',
       TG_BOT_TOKEN: 'bot-secret',
       TG_CHAT_ID: '111',
@@ -33,7 +33,7 @@ async function loginCookie() {
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'password' })
+      body: JSON.stringify({ username: 'admin', password: 'test-password-123' })
     },
     env
   );
@@ -175,7 +175,7 @@ describe('POST /api/test-notification (WPUSH)', () => {
       'config',
       JSON.stringify({
         ADMIN_USERNAME: 'admin',
-        ADMIN_PASSWORD: 'password',
+        ADMIN_PASSWORD: 'test-password-123',
         JWT_SECRET: 'secret-jwt',
         WEBHOOK_URL: 'https://trusted.example/hook',
         WEBHOOK_HEADERS: JSON.stringify({ Authorization: 'Bearer SECRET_HEADER_VALUE' }),
@@ -187,7 +187,7 @@ describe('POST /api/test-notification (WPUSH)', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'admin', password: 'password' })
+        body: JSON.stringify({ username: 'admin', password: 'test-password-123' })
       },
       env
     );

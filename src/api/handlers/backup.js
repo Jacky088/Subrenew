@@ -20,7 +20,8 @@ import { putKVJson } from '../../data/kv.js';
 import { SECRET_FIELDS } from './config.js';
 import { VERSION } from './extras.js';
 
-const BACKUP_FORMAT = 'substracker-backup';
+const BACKUP_FORMAT = 'subrenew-backup';
+const LEGACY_BACKUP_FORMATS = ['substracker-backup'];
 const BACKUP_VERSION = 1;
 
 /** 永不导出/覆盖的字段 */
@@ -129,7 +130,7 @@ export async function handleExportBackup(request, env) {
       status: 200,
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Content-Disposition': `attachment; filename="substracker-backup-${new Date()
+        'Content-Disposition': `attachment; filename="subrenew-backup-${new Date()
           .toISOString()
           .slice(0, 10)}.json"`
       }
@@ -173,7 +174,7 @@ function validateBackup(raw) {
   if (!raw || typeof raw !== 'object') {
     return { ok: false, message: '备份内容不是有效 JSON 对象' };
   }
-  if (raw.format && raw.format !== BACKUP_FORMAT) {
+  if (raw.format && raw.format !== BACKUP_FORMAT && !LEGACY_BACKUP_FORMATS.includes(raw.format)) {
     return { ok: false, message: `不支持的备份格式: ${raw.format}` };
   }
   if (raw.version != null && Number(raw.version) > BACKUP_VERSION) {

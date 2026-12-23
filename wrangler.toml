@@ -8,7 +8,7 @@ compatibility_flags = ["nodejs_compat"]
 name = "dingyuetixing"
 
 [env.staging]
-name = "subscription-manager-staging"
+name = "subrenew-staging"
 
 # KV 命名空间配置（固定指向 dingyuetixing 现有命名空间；未设置 preview_id，远程调试请用 wrangler.dev.toml）
 [[kv_namespaces]]

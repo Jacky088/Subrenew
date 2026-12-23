@@ -22,7 +22,7 @@ async function loginCookie() {
     'config',
     JSON.stringify({
       ADMIN_USERNAME: 'admin',
-      ADMIN_PASSWORD: 'password',
+      ADMIN_PASSWORD: 'test-password-123',
       JWT_SECRET: 'test-jwt-secret',
       TG_BOT_TOKEN: 'secret-token-value',
       TG_CHAT_ID: '12345',
@@ -34,7 +34,7 @@ async function loginCookie() {
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'password' })
+      body: JSON.stringify({ username: 'admin', password: 'test-password-123' })
     },
     env
   );
@@ -67,7 +67,7 @@ describe('GET /api/backup', () => {
     const res = await app.request('/api/backup', { headers: { Cookie: cookie } }, env);
     expect(res.status).toBe(200);
     const backup = await res.json();
-    expect(backup.format).toBe('substracker-backup');
+    expect(backup.format).toBe('subrenew-backup');
     expect(backup.includeSecrets).toBe(false);
     expect(backup.config.TG_BOT_TOKEN).toBe('');
     expect(backup.config.JWT_SECRET).toBeUndefined();
@@ -102,7 +102,7 @@ describe('POST /api/restore', () => {
     });
 
     const backup = {
-      format: 'substracker-backup',
+      format: 'subrenew-backup',
       version: 1,
       config: { TIMEZONE: 'Asia/Tokyo', TG_CHAT_ID: '999' },
       categories: ['工具'],
@@ -158,7 +158,7 @@ describe('POST /api/restore', () => {
     ]);
 
     const backup = {
-      format: 'substracker-backup',
+      format: 'subrenew-backup',
       version: 1,
       subscriptions: [
         { id: 'only', name: 'Only', expiryDate: '2026-12-01T00:00:00.000Z', isActive: true }
@@ -203,7 +203,7 @@ describe('POST /api/restore', () => {
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
         body: JSON.stringify({
           backup: {
-            format: 'substracker-backup',
+            format: 'subrenew-backup',
             version: 1,
             subscriptions: [{ id: 'bad/id', name: 'X', expiryDate: '2026-12-01T00:00:00.000Z' }]
           }
@@ -227,7 +227,7 @@ describe('POST /api/restore', () => {
     await remindersRepo.replaceForSubscription(env, 'muted_1', []);
     await env.SUBSCRIPTIONS_KV.put('config', JSON.stringify({
       ADMIN_USERNAME: 'admin',
-      ADMIN_PASSWORD: 'password',
+      ADMIN_PASSWORD: 'test-password-123',
       JWT_SECRET: 'test-jwt-secret',
       BARK_SERVER: 'https://bark.example.com/?key=topsecretkey'
     }));
@@ -254,7 +254,7 @@ describe('POST /api/restore', () => {
         body: JSON.stringify({
           mode: 'replace',
           backup: {
-            format: 'substracker-backup',
+            format: 'subrenew-backup',
             version: 1,
             subscriptions: [{ id: 'keep_1', name: 'Keep', expiryDate: '2026-12-01T00:00:00.000Z' }],
             reminderRules: {}

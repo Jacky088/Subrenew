@@ -14,12 +14,12 @@ async function clearKv() {
   await Promise.all(list.keys.map((k) => env.SUBSCRIPTIONS_KV.delete(k.name)));
 }
 
-async function seedAdmin() {
+async function seedAdmin(password = 'password') {
   await env.SUBSCRIPTIONS_KV.put(
     'config',
     JSON.stringify({
       ADMIN_USERNAME: 'admin',
-      ADMIN_PASSWORD: 'password',
+      ADMIN_PASSWORD: password,
       JWT_SECRET: 'test-secret-key'
     })
   );
@@ -45,6 +45,7 @@ describe('POST /api/login', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.success).toBe(true);
+    expect(body.mustChangePassword).toBe(true);
     expect(res.headers.get('Set-Cookie') || '').toMatch(/token=/);
     expect(res.headers.get('Set-Cookie') || '').toMatch(/HttpOnly/i);
   });
@@ -174,7 +175,7 @@ describe('受保护路由鉴权', () => {
   });
 
   it('无空格紧凑 Cookie（a=1;token=...）可正常鉴权', async () => {
-    await seedAdmin();
+    await seedAdmin('test-password-123');
     const token = await generateJWT('admin', 'test-secret-key');
     const res = await app.request(
       '/api/config',

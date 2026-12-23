@@ -1,5 +1,5 @@
 /* ==========================================================================
-   SubsTracker 统一 UI 设计系统
+   SubRenew 统一 UI 设计系统
    - 与现有 Tailwind 2.2.19 页面共存：仅覆盖外壳、组件视觉与响应式行为
    - 不改变任何业务元素 id / 事件绑定
    ========================================================================== */
@@ -603,6 +603,7 @@ html.dark .app-toolbar { background: var(--ui-surface); border-color: var(--ui-b
 .ui-tag {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   height: 22px;
   padding: 0 8px;
   font-size: 11.5px;
@@ -616,6 +617,15 @@ html.dark .app-toolbar { background: var(--ui-surface); border-color: var(--ui-b
   background: transparent;
   color: var(--ui-text-2);
 }
+.ui-tag .ui-tag-icon {
+  font-size: 10px;
+  line-height: 1;
+  margin: 0;
+  flex: none;
+}
+.ui-tag .ui-tag-icon.is-on { color: #2563eb; }
+.ui-tag .ui-tag-icon.is-off { color: var(--ui-muted); }
+html.dark .ui-tag .ui-tag-icon.is-on { color: #93c5fd; }
 .ui-tag.tone-neutral {
   color: var(--ui-text-2);
   border-color: color-mix(in srgb, var(--ui-muted) 42%, transparent);
@@ -724,6 +734,56 @@ html.dark .login-theme-toggle { border-color: rgba(148, 163, 184, 0.4); backgrou
   box-shadow: var(--ui-shadow-sm);
   padding: 20px 22px !important;
   margin-bottom: 16px;
+}
+/* 宽屏双列：顶部信息区块、选项区块与通知渠道卡片 */
+.app-config-wrap #configForm > .config-top-grid,
+.app-config-wrap #configForm > .config-options-grid,
+.app-config-wrap #configForm > .config-channels-grid {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin-bottom: 16px;
+}
+.config-top-grid,
+.config-options-grid,
+.config-channels-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.config-top-grid > div {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border) !important;
+  border-radius: 14px;
+  box-shadow: var(--ui-shadow-sm);
+  padding: 20px 22px !important;
+  margin-bottom: 0 !important;
+}
+.config-options-grid > * {
+  margin-bottom: 0 !important;
+}
+.config-channels-grid > .config-section {
+  margin-bottom: 0 !important;
+  height: 100%;
+}
+.config-channels-grid > .config-section-wide {
+  grid-column: 1 / -1;
+}
+@media (min-width: 1280px) {
+  .config-top-grid,
+  .config-options-grid,
+  .config-channels-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .config-options-grid > .config-option-wide {
+    grid-column: 1 / -1;
+  }
+}
+html.dark .config-top-grid > div {
+  background: var(--ui-surface);
+  border-color: var(--ui-border) !important;
 }
 .app-config-wrap #backupSection {
   background: var(--ui-surface);

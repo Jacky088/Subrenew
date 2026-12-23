@@ -256,6 +256,18 @@ async function handleUpdateConfig(request, env) {
     let credentialsChanged = nextUsername !== config.ADMIN_USERNAME;
     if (typeof newConfig.ADMIN_PASSWORD === 'string' && newConfig.ADMIN_PASSWORD.trim().length > 0) {
       const nextPassword = newConfig.ADMIN_PASSWORD.trim();
+      if (nextPassword.length < 8) {
+        return new Response(
+          JSON.stringify({ success: false, message: '新密码长度至少 8 位' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (nextPassword === 'password') {
+        return new Response(
+          JSON.stringify({ success: false, message: '新密码不能使用默认密码' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
       if (nextPassword !== config.ADMIN_PASSWORD) {
         updatedConfig.ADMIN_PASSWORD = nextPassword;
         credentialsChanged = true;

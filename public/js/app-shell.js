@@ -35,7 +35,9 @@
   }
 
   function syncConfigTheme(mode) {
+    // 强制修改密码页不允许写配置；其余后台页面才同步主题到系统配置
     if (location.pathname.indexOf('/admin') !== 0) return;
+    if (location.pathname.indexOf('/admin/change-password') === 0) return;
     try {
       fetch('/api/config', {
         method: 'POST',

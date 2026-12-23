@@ -1,16 +1,46 @@
 import { getUserFromRequest } from './handlers/auth.js';
-import { loginPage, adminPage, configPage, dashboardPage, notifyLogsPage } from '../views/pages.js';
+import { isDefaultAdminPassword } from './handlers/auth.js';
+import {
+  loginPage,
+  adminPage,
+  configPage,
+  dashboardPage,
+  notifyLogsPage,
+  changePasswordPage
+} from '../views/pages.js';
 
 async function handleAdminRequest(request, env) {
   try {
     const url = new URL(request.url);
     const pathname = url.pathname;
 
-    const { user } = await getUserFromRequest(request, env);
+    const { user, config } = await getUserFromRequest(request, env);
     if (!user) {
       return new Response('', {
         status: 302,
         headers: { 'Location': '/' }
+      });
+    }
+
+    const mustChangePassword = isDefaultAdminPassword(config);
+
+    // 默认密码强制修改：未改密前只允许访问修改密码页
+    if (mustChangePassword) {
+      if (pathname !== '/admin/change-password') {
+        return new Response('', {
+          status: 302,
+          headers: { 'Location': '/admin/change-password' }
+        });
+      }
+      return new Response(changePasswordPage, {
+        headers: { 'Content-Type': 'text/html; charset=utf-8' }
+      });
+    }
+
+    if (pathname === '/admin/change-password') {
+      return new Response('', {
+        status: 302,
+        headers: { 'Location': '/admin/config' }
       });
     }
 

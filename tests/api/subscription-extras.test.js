@@ -18,7 +18,7 @@ async function loginCookie() {
     'config',
     JSON.stringify({
       ADMIN_USERNAME: 'admin',
-      ADMIN_PASSWORD: 'password',
+      ADMIN_PASSWORD: 'test-password-123',
       JWT_SECRET: 'sub-extras-secret',
       TIMEZONE: 'Asia/Shanghai'
     })
@@ -28,7 +28,7 @@ async function loginCookie() {
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'password' })
+      body: JSON.stringify({ username: 'admin', password: 'test-password-123' })
     },
     env
   );

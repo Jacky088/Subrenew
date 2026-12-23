@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>订阅管理系统</title>
+  <title>订阅列表 - SubRenew</title>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet" integrity="sha384-HtMZLkYo+pR5/u7zCzXxMJP6QoNnQJt1qkHM0EaOPvGDIzaVZbmYr/TlvUZ/sKAg" crossorigin="anonymous" referrerpolicy="no-referrer">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet" integrity="sha384-5e2ESR8Ycmos6g3gAKr1Jvwye8sW4U1u/cAKulfVJnkakCcMqhOudbtPnvJ+nbv7" crossorigin="anonymous" referrerpolicy="no-referrer">
   ${themeResources}  <style>
@@ -1726,9 +1726,10 @@ const lunarBiz = {
           periodText = periodLabel;
         }
 
-        const autoRenewIcon = subscription.autoRenew !== false
-          ? '<i class="fas fa-sync-alt text-blue-500 mr-1" title="自动续订"></i>'
-          : '<i class="fas fa-ban text-gray-400 mr-1" title="不自动续订"></i>';
+        const autoRenewOn = subscription.autoRenew !== false;
+        const autoRenewIcon = autoRenewOn
+          ? '<i class="fas fa-check-circle ui-tag-icon is-on" title="自动续订" aria-label="自动续订"></i>'
+          : '<i class="fas fa-ban ui-tag-icon is-off" title="不自动续订" aria-label="不自动续订"></i>';
 
         let lunarExpiryText = '';
         let startLunarText = '';
@@ -1792,10 +1793,17 @@ const lunarBiz = {
           : '';
         const typeHtml = '<span class="ui-tag tone-neutral" title="类型">' + escapeHtml(subscription.customType || '其他') + '</span>';
         const periodHtml = periodText
-          ? '<span class="ui-tag tone-neutral" title="计费周期">' + escapeHtml(periodText) + '</span>'
+          ? '<span class="ui-tag tone-neutral" title="计费周期 · ' + (autoRenewOn ? '自动续订' : '不自动续订') + '">' +
+              '<span>' + escapeHtml(periodText) + '</span>' + autoRenewIcon +
+            '</span>'
           : '';
-        const modeLabel = (subscription.subscriptionMode === 'reset') ? '到期重置' : '循环订阅';
-        const modeHtml = '<span class="ui-tag tone-neutral" title="订阅模式">' + escapeHtml(modeLabel) + '</span>';
+        const modeIsReset = subscription.subscriptionMode === 'reset';
+        const modeLabel = modeIsReset ? '到期重置' : '循环订阅';
+        const modeIcon = modeIsReset ? 'fa-undo' : 'fa-sync-alt';
+        const modeHtml = '<span class="ui-tag tone-neutral" title="订阅模式">' +
+          '<i class="fas ' + modeIcon + ' ui-tag-icon" aria-hidden="true"></i>' +
+          '<span>' + escapeHtml(modeLabel) + '</span>' +
+          '</span>';
 
         const categoryTokens = normalizeCategoryTokens(subscription.category);
         const categoryHtml = categoryTokens.map(cat =>
@@ -1865,7 +1873,7 @@ const lunarBiz = {
           '<td data-label="类型与属性" class="px-4 py-3"><div class="td-content-wrapper">' +
             '<div class="ui-tag-list">' +
               typeHtml +
-              (periodHtml ? '<span class="ui-tag-pair" title="' + (subscription.autoRenew !== false ? '自动续订' : '不自动续订') + '">' + periodHtml + autoRenewIcon + '</span>' : '') +
+              periodHtml +
               modeHtml +
               categoryHtml +
               calendarTypeHtml +
@@ -4159,7 +4167,7 @@ const lunarBiz = {
       if(d.version){
         const footer=document.createElement('div');
         footer.className='text-center text-xs text-gray-400 py-4';
-        footer.textContent='SubsTracker v'+d.version;
+        footer.textContent='SubRenew v'+d.version;
         document.body.appendChild(footer);
       }
     }).catch(()=>{});
