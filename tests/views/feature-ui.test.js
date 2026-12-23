@@ -58,11 +58,20 @@ describe('新功能 UI 集成', () => {
     expect(adminPage).not.toContain('ui-tag-pair');
   });
 
-  it('系统配置页宽屏双列布局容器存在', () => {
-    expect(configPage).toContain('class="config-top-grid"');
+  it('系统配置页宽屏双列布局容器存在，且顺序为左管理员账户、右上界面显示、右下通知时段', () => {
+    expect(configPage).toContain('class="config-account-grid"');
+    expect(configPage).toContain('class="config-account-side"');
     expect(configPage).toContain('class="config-options-grid"');
     expect(configPage).toContain('class="config-channels-grid"');
     expect(configPage).toContain('config-section-wide');
+    const adminIdx = configPage.indexOf('>管理员账户<');
+    const uiIdx = configPage.indexOf('>界面与显示<');
+    const tzIdx = configPage.indexOf('>时区与通知时段<');
+    const sideIdx = configPage.indexOf('class="config-account-side"');
+    expect(adminIdx).toBeGreaterThan(-1);
+    expect(sideIdx).toBeGreaterThan(adminIdx);
+    expect(uiIdx).toBeGreaterThan(sideIdx);
+    expect(tzIdx).toBeGreaterThan(uiIdx);
   });
 
   it('系统配置页修改密码需要当前密码与两次新密码', () => {

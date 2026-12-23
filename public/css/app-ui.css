@@ -735,8 +735,8 @@ html.dark .login-theme-toggle { border-color: rgba(148, 163, 184, 0.4); backgrou
   padding: 20px 22px !important;
   margin-bottom: 16px;
 }
-/* 宽屏双列：顶部信息区块、选项区块与通知渠道卡片 */
-.app-config-wrap #configForm > .config-top-grid,
+/* 宽屏双列：账户/显示/时段、选项区块与通知渠道卡片 */
+.app-config-wrap #configForm > .config-account-grid,
 .app-config-wrap #configForm > .config-options-grid,
 .app-config-wrap #configForm > .config-channels-grid {
   background: transparent !important;
@@ -745,7 +745,8 @@ html.dark .login-theme-toggle { border-color: rgba(148, 163, 184, 0.4); backgrou
   padding: 0 !important;
   margin-bottom: 16px;
 }
-.config-top-grid,
+.config-account-grid,
+.config-account-side,
 .config-options-grid,
 .config-channels-grid {
   display: grid;
@@ -753,7 +754,7 @@ html.dark .login-theme-toggle { border-color: rgba(148, 163, 184, 0.4); backgrou
   gap: 16px;
   align-items: start;
 }
-.config-top-grid > div {
+.config-account-card {
   background: var(--ui-surface);
   border: 1px solid var(--ui-border) !important;
   border-radius: 14px;
@@ -772,7 +773,8 @@ html.dark .login-theme-toggle { border-color: rgba(148, 163, 184, 0.4); backgrou
   grid-column: 1 / -1;
 }
 @media (min-width: 1280px) {
-  .config-top-grid,
+  /* 左侧管理员账户，右上界面与显示，右下时区与通知时段 */
+  .config-account-grid,
   .config-options-grid,
   .config-channels-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -781,7 +783,7 @@ html.dark .login-theme-toggle { border-color: rgba(148, 163, 184, 0.4); backgrou
     grid-column: 1 / -1;
   }
 }
-html.dark .config-top-grid > div {
+html.dark .config-account-card {
   background: var(--ui-surface);
   border-color: var(--ui-border) !important;
 }
