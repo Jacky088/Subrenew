@@ -429,8 +429,3 @@ tests/                       # Vitest + workerd 测试
 ## 🙏 项目来源与致谢
 
 **SubRenew 修改自 [wangwangit/SubsTracker](https://github.com/wangwangit/SubsTracker)**。
-
-原项目提供了基础架构与初始功能，本项目在此基础上进行了界面重设计、免费版额度优化、导入导出增强、安全加固与品牌更新等改进。感谢原作者的分享与贡献。
-
-- 原项目地址：<https://github.com/wangwangit/SubsTracker>
-- 当前仓库：<https://github.com/Jacky088/Subrenew>
