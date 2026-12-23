@@ -100,11 +100,20 @@
               <input type="text" id="adminUsername" autocomplete="username" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
             </div>
             <div>
-              <label for="adminPassword" class="block text-sm font-medium text-gray-700">密码</label>
-              <input type="password" id="adminPassword" autocomplete="new-password" placeholder="如不修改密码，请留空" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
-              <p class="mt-1 text-sm text-gray-500">留空表示不修改当前密码</p>
+              <label for="adminCurrentPassword" class="block text-sm font-medium text-gray-700">当前密码</label>
+              <input type="password" id="adminCurrentPassword" autocomplete="current-password" placeholder="修改密码时必填" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+            </div>
+            <div>
+              <label for="adminPassword" class="block text-sm font-medium text-gray-700">新密码</label>
+              <input type="password" id="adminPassword" autocomplete="new-password" maxlength="64" placeholder="不修改请留空" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+              <p class="mt-1 text-sm text-gray-500">8–64 位，需同时包含字母和数字，不能包含空格，不能使用默认密码或与用户名相同</p>
+            </div>
+            <div>
+              <label for="adminConfirmPassword" class="block text-sm font-medium text-gray-700">确认新密码</label>
+              <input type="password" id="adminConfirmPassword" autocomplete="new-password" maxlength="64" placeholder="请再次输入新密码" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
             </div>
           </div>
+          <p class="mt-3 text-sm text-gray-500">修改密码必须同时填写「当前密码」并输入两次新密码；不修改密码时请保持三个密码输入框为空。</p>
         </div>
         
         <div class="config-top-grid">
@@ -904,6 +913,10 @@
         // 3) 如需清空，请点对应的“清空”按钮（会在保存时生效）。
 
         document.getElementById('adminUsername').value = config.ADMIN_USERNAME || '';
+        ['adminCurrentPassword', 'adminPassword', 'adminConfirmPassword'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        });
         const _banner = document.getElementById('defaultPasswordBanner');
         if (_banner) {
           _banner.classList.toggle('hidden', config.IS_DEFAULT_PASSWORD !== true);
@@ -1138,6 +1151,18 @@
       });
     });
     
+    function validateAdminNewPassword(newPwd, currentPwd, username) {
+      if (!currentPwd) return '请输入当前密码';
+      if (!newPwd) return '请输入新密码';
+      if (newPwd.length < 8 || newPwd.length > 64) return '新密码长度需为 8–64 位';
+      if (/\s/.test(newPwd)) return '新密码不能包含空格';
+      if (newPwd.toLowerCase() === 'password') return '新密码不能使用默认密码';
+      if (username && newPwd === username) return '新密码不能与用户名相同';
+      if (newPwd === currentPwd) return '新密码不能与当前密码相同';
+      if (!/[A-Za-z]/.test(newPwd) || !/\d/.test(newPwd)) return '新密码必须同时包含字母和数字';
+      return '';
+    }
+
     document.getElementById('configForm').addEventListener('submit', async (e) => {
       e.preventDefault();
 
@@ -1149,8 +1174,46 @@
         return;
       }
 
+      const adminUsernameValue = document.getElementById('adminUsername').value.trim();
+      const adminCurrentPasswordEl = document.getElementById('adminCurrentPassword');
+      const adminPasswordEl = document.getElementById('adminPassword');
+      const adminConfirmPasswordEl = document.getElementById('adminConfirmPassword');
+      const adminCurrentPasswordValue = adminCurrentPasswordEl ? adminCurrentPasswordEl.value.trim() : '';
+      const adminNewPasswordValue = adminPasswordEl ? adminPasswordEl.value.trim() : '';
+      const adminConfirmPasswordValue = adminConfirmPasswordEl ? adminConfirmPasswordEl.value.trim() : '';
+      const wantsPasswordChange = Boolean(
+        adminCurrentPasswordValue || adminNewPasswordValue || adminConfirmPasswordValue
+      );
+      if (wantsPasswordChange) {
+        if (!adminCurrentPasswordValue) {
+          showToast('请输入当前密码', 'warning');
+          return;
+        }
+        if (!adminNewPasswordValue) {
+          showToast('请输入新密码', 'warning');
+          return;
+        }
+        const pwdError = validateAdminNewPassword(
+          adminNewPasswordValue,
+          adminCurrentPasswordValue,
+          adminUsernameValue
+        );
+        if (pwdError) {
+          showToast(pwdError, 'warning');
+          return;
+        }
+        if (!adminConfirmPasswordValue) {
+          showToast('请再次输入新密码', 'warning');
+          return;
+        }
+        if (adminNewPasswordValue !== adminConfirmPasswordValue) {
+          showToast('两次输入的新密码不一致', 'warning');
+          return;
+        }
+      }
+
       const config = {
-        ADMIN_USERNAME: document.getElementById('adminUsername').value.trim(),
+        ADMIN_USERNAME: adminUsernameValue,
         THEME_MODE: document.getElementById('themeModeSelect').value,      // 保存主题设置
 
         // token/密钥类字段：默认留空=不修改；要清空则走 CLEAR_SECRET_FIELDS
@@ -1218,9 +1281,10 @@
         })()
       };
 
-      const passwordField = document.getElementById('adminPassword');
-      if (passwordField.value.trim()) {
-        config.ADMIN_PASSWORD = passwordField.value.trim();
+      if (wantsPasswordChange) {
+        config.ADMIN_PASSWORD = adminNewPasswordValue;
+        config.ADMIN_CURRENT_PASSWORD = adminCurrentPasswordValue;
+        config.ADMIN_CONFIRM_PASSWORD = adminConfirmPasswordValue;
       }
 
       const submitButton = e.target.querySelector('button[type="submit"]');
@@ -1242,7 +1306,7 @@
           if (window.updateAppTheme) {    // 保存成功后立即应用主题，无需刷新
             window.updateAppTheme(config.THEME_MODE);
           }
-          passwordField.value = '';
+          [adminCurrentPasswordEl, adminPasswordEl, adminConfirmPasswordEl].forEach((el) => { if (el) el.value = ''; });
           CLEAR_SECRET_FIELDS.clear();
           clearConfigDirty();
           try {

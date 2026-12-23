@@ -129,17 +129,24 @@ describe('POST /api/config', () => {
     expect(stored.NOTIFICATION_HOURS).toEqual(['08', '23']);
   });
 
-  it('修改密码轮换 JWT_SECRET 并签发新 Cookie，旧 Cookie 立即失效', async () => {
+  it('修改密码需当前密码 + 两次新密码；成功后轮换 JWT_SECRET 并签发新 Cookie，旧 Cookie 立即失效', async () => {
     const oldCookie = await loginCookie();
     const res = await app.request('/api/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: oldCookie },
-      body: JSON.stringify({ ADMIN_PASSWORD: 'new-strong-password' })
+      body: JSON.stringify({
+        ADMIN_CURRENT_PASSWORD: 'test-password-123',
+        ADMIN_PASSWORD: 'NewStrongPass123',
+        ADMIN_CONFIRM_PASSWORD: 'NewStrongPass123'
+      })
     }, env);
     expect(res.status).toBe(200);
     const newCookie = res.headers.get('Set-Cookie')?.split(';')[0] || '';
     expect(newCookie).toMatch(/^token=/);
     expect(newCookie).not.toBe(oldCookie);
+
+    const stored = await getConfig(env);
+    expect(stored.ADMIN_PASSWORD).toBe('NewStrongPass123');
 
     const oldCheck = await app.request('/api/config', { headers: { Cookie: oldCookie } }, env);
     expect(oldCheck.status).toBe(401);
@@ -148,6 +155,40 @@ describe('POST /api/config', () => {
     expect(newCheck.status).toBe(200);
     const cfg = await newCheck.json();
     expect(cfg.IS_DEFAULT_PASSWORD).toBe(false);
+  });
+
+  it('修改密码校验：缺当前密码/当前密码错误/两次不一致/弱密码均拒绝且不修改', async () => {
+    const cookie = await loginCookie();
+    const post = (body) =>
+      app.request(
+        '/api/config',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify(body)
+        },
+        env
+      );
+
+    const cases = [
+      [{ ADMIN_PASSWORD: 'NewStrongPass123', ADMIN_CONFIRM_PASSWORD: 'NewStrongPass123' }, '当前密码'],
+      [{ ADMIN_CURRENT_PASSWORD: 'wrong-password', ADMIN_PASSWORD: 'NewStrongPass123', ADMIN_CONFIRM_PASSWORD: 'NewStrongPass123' }, '当前密码不正确'],
+      [{ ADMIN_CURRENT_PASSWORD: 'test-password-123', ADMIN_PASSWORD: 'NewStrongPass123' }, '再次输入'],
+      [{ ADMIN_CURRENT_PASSWORD: 'test-password-123', ADMIN_PASSWORD: 'NewStrongPass123', ADMIN_CONFIRM_PASSWORD: 'OtherPass123' }, '不一致'],
+      [{ ADMIN_CURRENT_PASSWORD: 'test-password-123', ADMIN_PASSWORD: 'OnlyLetters', ADMIN_CONFIRM_PASSWORD: 'OnlyLetters' }, '字母和数字'],
+      [{ ADMIN_CURRENT_PASSWORD: 'test-password-123', ADMIN_PASSWORD: 'Short1', ADMIN_CONFIRM_PASSWORD: 'Short1' }, '8–64'],
+      [{ ADMIN_CURRENT_PASSWORD: 'test-password-123', ADMIN_PASSWORD: 'Has Space123', ADMIN_CONFIRM_PASSWORD: 'Has Space123' }, '空格'],
+      [{ ADMIN_CURRENT_PASSWORD: 'test-password-123', ADMIN_PASSWORD: 'test-password-123', ADMIN_CONFIRM_PASSWORD: 'test-password-123' }, '当前密码相同']
+    ];
+    for (const [body, keyword] of cases) {
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      const json = await res.json();
+      expect(json.success).toBe(false);
+      expect(json.message).toContain(keyword);
+    }
+    const stored = await getConfig(env);
+    expect(stored.ADMIN_PASSWORD).toBe('test-password-123');
   });
 });
 

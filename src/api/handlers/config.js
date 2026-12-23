@@ -1,5 +1,6 @@
 import { getConfig, setConfig } from '../../data/config.js';
-import { generateJWT } from '../../core/auth.js';
+import { generateJWT, constantTimeEqual } from '../../core/auth.js';
+import { validateNewPassword } from '../../core/password.js';
 import { isValidTimezone } from '../../core/time.js';
 import { buildAuthCookie } from './auth.js';
 import { generateRandomSecret, parseJsonObject, sanitizeNotificationHours, safeErrorMessage } from '../utils.js';
@@ -256,18 +257,55 @@ async function handleUpdateConfig(request, env) {
     let credentialsChanged = nextUsername !== config.ADMIN_USERNAME;
     if (typeof newConfig.ADMIN_PASSWORD === 'string' && newConfig.ADMIN_PASSWORD.trim().length > 0) {
       const nextPassword = newConfig.ADMIN_PASSWORD.trim();
-      if (nextPassword.length < 8) {
+      const currentPassword =
+        typeof newConfig.ADMIN_CURRENT_PASSWORD === 'string'
+          ? newConfig.ADMIN_CURRENT_PASSWORD.trim()
+          : '';
+      const confirmPassword =
+        typeof newConfig.ADMIN_CONFIRM_PASSWORD === 'string'
+          ? newConfig.ADMIN_CONFIRM_PASSWORD.trim()
+          : '';
+
+      if (!currentPassword) {
         return new Response(
-          JSON.stringify({ success: false, message: '新密码长度至少 8 位' }),
+          JSON.stringify({ success: false, message: '请输入当前密码' }),
           { status: 400, headers: { 'Content-Type': 'application/json' } }
         );
       }
-      if (nextPassword === 'password') {
+      const currentOk = await constantTimeEqual(
+        currentPassword,
+        String(config.ADMIN_PASSWORD || '')
+      );
+      if (!currentOk) {
         return new Response(
-          JSON.stringify({ success: false, message: '新密码不能使用默认密码' }),
+          JSON.stringify({ success: false, message: '当前密码不正确' }),
           { status: 400, headers: { 'Content-Type': 'application/json' } }
         );
       }
+
+      const validation = validateNewPassword(nextPassword, {
+        username: nextUsername,
+        currentPassword: config.ADMIN_PASSWORD
+      });
+      if (!validation.ok) {
+        return new Response(
+          JSON.stringify({ success: false, message: validation.message }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (!confirmPassword) {
+        return new Response(
+          JSON.stringify({ success: false, message: '请再次输入新密码' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (nextPassword !== confirmPassword) {
+        return new Response(
+          JSON.stringify({ success: false, message: '两次输入的新密码不一致' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
       if (nextPassword !== config.ADMIN_PASSWORD) {
         updatedConfig.ADMIN_PASSWORD = nextPassword;
         credentialsChanged = true;

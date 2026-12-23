@@ -2,10 +2,10 @@ import { generateJWT, verifyJWT, constantTimeEqual } from '../../core/auth.js';
 import { getConfig, setConfig } from '../../data/config.js';
 import { getCookieValue, parseJsonObject, generateRandomSecret, safeErrorMessage } from '../utils.js';
 import { withKvLock } from '../../data/kv-lock.js';
+import { validateNewPassword } from '../../core/password.js';
 
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_SECONDS = 300; // 5 分钟
-const MIN_PASSWORD_LENGTH = 8;
 
 /**
  * 是否仍在使用初始化默认密码（admin / password 中的 password）。
@@ -129,45 +129,49 @@ async function handleChangePassword(request, env) {
       );
     }
     const body = parsed.data;
+    const currentPassword =
+      typeof body.currentPassword === 'string' ? body.currentPassword.trim() : '';
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
-    const hasConfirm = body.confirmPassword !== undefined && body.confirmPassword !== null;
-    const confirmPassword = hasConfirm ? String(body.confirmPassword).trim() : newPassword;
+    const hasConfirm =
+      body.confirmPassword !== undefined && body.confirmPassword !== null;
+    const confirmPassword = hasConfirm ? String(body.confirmPassword).trim() : '';
 
-    if (!newPassword) {
+    const config = await getConfig(env);
+    const storedPassword = String(config.ADMIN_PASSWORD || '');
+
+    if (!currentPassword) {
       return new Response(
-        JSON.stringify({ success: false, message: '请输入新密码' }),
+        JSON.stringify({ success: false, message: '请输入当前密码' }),
         { status: 400, headers: { 'Content-Type': 'application/json' } }
       );
     }
-    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    if (!(await constantTimeEqual(currentPassword, storedPassword))) {
       return new Response(
-        JSON.stringify({ success: false, message: `新密码长度至少 ${MIN_PASSWORD_LENGTH} 位` }),
+        JSON.stringify({ success: false, message: '当前密码不正确' }),
         { status: 400, headers: { 'Content-Type': 'application/json' } }
       );
     }
-    if (newPassword === 'password') {
+
+    const validation = validateNewPassword(newPassword, {
+      username: config.ADMIN_USERNAME,
+      currentPassword: storedPassword
+    });
+    if (!validation.ok) {
       return new Response(
-        JSON.stringify({ success: false, message: '新密码不能使用默认密码' }),
+        JSON.stringify({ success: false, message: validation.message }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (!hasConfirm || !confirmPassword) {
+      return new Response(
+        JSON.stringify({ success: false, message: '请再次输入新密码' }),
         { status: 400, headers: { 'Content-Type': 'application/json' } }
       );
     }
     if (newPassword !== confirmPassword) {
       return new Response(
         JSON.stringify({ success: false, message: '两次输入的新密码不一致' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
-
-    const config = await getConfig(env);
-    if (newPassword === String(config.ADMIN_USERNAME || '')) {
-      return new Response(
-        JSON.stringify({ success: false, message: '新密码不能与用户名相同' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
-    if (newPassword === String(config.ADMIN_PASSWORD || '')) {
-      return new Response(
-        JSON.stringify({ success: false, message: '新密码不能与当前密码相同' }),
         { status: 400, headers: { 'Content-Type': 'application/json' } }
       );
     }

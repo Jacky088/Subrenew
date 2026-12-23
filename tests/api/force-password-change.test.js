@@ -64,7 +64,9 @@ describe('默认密码强制修改', () => {
     expect(pageRes.status).toBe(200);
     const html = await pageRes.text();
     expect(html).toContain('修改初始密码');
+    expect(html).toContain('id="currentPassword"');
     expect(html).toContain('id="newPassword"');
+    expect(html).toContain('id="confirmPassword"');
 
     const apiRes = await app.request('/api/subscriptions', { headers: { Cookie: cookie } }, env);
     expect(apiRes.status).toBe(403);
@@ -76,7 +78,7 @@ describe('默认密码强制修改', () => {
     expect(dashRes.status).toBe(403);
   });
 
-  it('弱密码/默认密码/不一致/与用户名相同均被拒绝', async () => {
+  it('原始密码错误或缺失、弱密码/默认密码/不一致/与用户名相同均被拒绝', async () => {
     const cookie = await loginDefault();
     const post = (body) =>
       app.request(
@@ -89,19 +91,50 @@ describe('默认密码强制修改', () => {
         env
       );
 
-    const shortRes = await post({ newPassword: 'short', confirmPassword: 'short' });
-    expect(shortRes.status).toBe(400);
-    expect((await shortRes.json()).message).toContain('至少 8 位');
+    const missingCurrent = await post({ newPassword: 'NewStrongPass123', confirmPassword: 'NewStrongPass123' });
+    expect(missingCurrent.status).toBe(400);
+    expect((await missingCurrent.json()).message).toContain('当前密码');
 
-    const defaultRes = await post({ newPassword: 'password', confirmPassword: 'password' });
+    const wrongCurrent = await post({
+      currentPassword: 'wrong-old-password',
+      newPassword: 'NewStrongPass123',
+      confirmPassword: 'NewStrongPass123'
+    });
+    expect(wrongCurrent.status).toBe(400);
+    expect((await wrongCurrent.json()).message).toContain('当前密码不正确');
+
+    const shortRes = await post({ currentPassword: 'password', newPassword: 'Short1', confirmPassword: 'Short1' });
+    expect(shortRes.status).toBe(400);
+    expect((await shortRes.json()).message).toContain('8–64');
+
+    const defaultRes = await post({ currentPassword: 'password', newPassword: 'password', confirmPassword: 'password' });
     expect(defaultRes.status).toBe(400);
     expect((await defaultRes.json()).message).toContain('默认密码');
 
-    const mismatchRes = await post({ newPassword: 'NewStrongPass123', confirmPassword: 'OtherPass123' });
+    const lettersOnlyRes = await post({ currentPassword: 'password', newPassword: 'OnlyLetters', confirmPassword: 'OnlyLetters' });
+    expect(lettersOnlyRes.status).toBe(400);
+    expect((await lettersOnlyRes.json()).message).toContain('字母和数字');
+
+    const spaceRes = await post({ currentPassword: 'password', newPassword: 'New Strong123', confirmPassword: 'New Strong123' });
+    expect(spaceRes.status).toBe(400);
+    expect((await spaceRes.json()).message).toContain('空格');
+
+    const sameAsCurrent = await post({ currentPassword: 'password', newPassword: 'password', confirmPassword: 'password' });
+    expect(sameAsCurrent.status).toBe(400);
+
+    const mismatchRes = await post({
+      currentPassword: 'password',
+      newPassword: 'NewStrongPass123',
+      confirmPassword: 'OtherPass123'
+    });
     expect(mismatchRes.status).toBe(400);
     expect((await mismatchRes.json()).message).toContain('不一致');
 
-    const sameAsUserRes = await post({ newPassword: 'admin', confirmPassword: 'admin' });
+    const missingConfirm = await post({ currentPassword: 'password', newPassword: 'NewStrongPass123' });
+    expect(missingConfirm.status).toBe(400);
+    expect((await missingConfirm.json()).message).toContain('再次输入');
+
+    const sameAsUserRes = await post({ currentPassword: 'password', newPassword: 'admin', confirmPassword: 'admin' });
     expect(sameAsUserRes.status).toBe(400);
 
     const stored = await getConfig(env);
@@ -115,7 +148,7 @@ describe('默认密码强制修改', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: oldCookie },
-        body: JSON.stringify({ newPassword: 'NewStrongPass123', confirmPassword: 'NewStrongPass123' })
+        body: JSON.stringify({ currentPassword: 'password', newPassword: 'NewStrongPass123', confirmPassword: 'NewStrongPass123' })
       },
       env
     );

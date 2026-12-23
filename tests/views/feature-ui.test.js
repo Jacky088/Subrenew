@@ -43,7 +43,11 @@ describe('新功能 UI 集成', () => {
     expect(loginPage).not.toContain('若仍使用默认账号');
     expect(loginPage).toContain("result.mustChangePassword ? '/admin/change-password' : '/admin'");
     expect(changePasswordPage).toContain('修改初始密码');
+    expect(changePasswordPage).toContain('id="currentPassword"');
+    expect(changePasswordPage).toContain('id="newPassword"');
+    expect(changePasswordPage).toContain('id="confirmPassword"');
     expect(changePasswordPage).toContain("fetch('/api/change-password'");
+    expect(changePasswordPage).toContain('currentPassword, newPassword, confirmPassword');
   });
 
   it('订阅标签：自动续订图标收进周期胶囊，模式胶囊自带循环/重置图标', () => {
@@ -59,5 +63,14 @@ describe('新功能 UI 集成', () => {
     expect(configPage).toContain('class="config-options-grid"');
     expect(configPage).toContain('class="config-channels-grid"');
     expect(configPage).toContain('config-section-wide');
+  });
+
+  it('系统配置页修改密码需要当前密码与两次新密码', () => {
+    expect(configPage).toContain('id="adminCurrentPassword"');
+    expect(configPage).toContain('id="adminPassword"');
+    expect(configPage).toContain('id="adminConfirmPassword"');
+    expect(configPage).toContain('ADMIN_CURRENT_PASSWORD');
+    expect(configPage).toContain('ADMIN_CONFIRM_PASSWORD');
+    expect(configPage).toContain('function validateAdminNewPassword');
   });
 });
