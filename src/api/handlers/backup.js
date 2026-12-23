@@ -17,7 +17,8 @@ import * as subRepo from '../../data/subscriptions.repo.js';
 import * as remindersRepo from '../../data/reminders.repo.js';
 import { getCategories } from '../../data/categories.js';
 import { putKVJson } from '../../data/kv.js';
-import { SECRET_FIELDS } from './config.js';
+import { SECRET_FIELDS, validateEndpointUrl } from './config.js';
+import { sanitizeOptionalUrl } from '../../data/subscriptions.js';
 import { VERSION } from './extras.js';
 
 const BACKUP_FORMAT = 'subrenew-backup';
@@ -70,6 +71,21 @@ function buildExportConfig(config, includeSecrets) {
         out.BARK_SERVER = '';
       }
     }
+    // GOTIFY_SERVER_URL / NTFY_SERVER 可能带 query/basic auth 凭据，默认备份同样剥离
+    for (const key of ['GOTIFY_SERVER_URL', 'NTFY_SERVER']) {
+      if (typeof out[key] === 'string' && out[key].trim()) {
+        try {
+          const parsed = new URL(out[key].trim());
+          parsed.username = '';
+          parsed.password = '';
+          parsed.search = '';
+          parsed.hash = '';
+          out[key] = parsed.toString().replace(/\/$/, '') === parsed.origin ? parsed.origin : parsed.toString();
+        } catch {
+          out[key] = '';
+        }
+      }
+    }
   }
 
   return out;
@@ -111,7 +127,11 @@ export async function handleExportBackup(request, env) {
     // 导出体不附带运行时附加字段
     const cleanSubs = subscriptions.map((sub) => {
       const { reminderRules: _rr, reminderRulesSummary: _rs, ...rest } = sub || {};
-      return rest;
+      return {
+        ...rest,
+        manageUrl: sanitizeOptionalUrl(rest.manageUrl),
+        cancelUrl: sanitizeOptionalUrl(rest.cancelUrl)
+      };
     });
 
     const backup = {
@@ -213,8 +233,19 @@ function mergeConfig(current, incoming, includeSecrets) {
   /** @type {Record<string, any>} */
   const next = { ...current };
 
+  const URL_CONFIG_FIELDS = ['WEBHOOK_URL', 'BARK_SERVER', 'GOTIFY_SERVER_URL', 'NTFY_SERVER', 'WECHATBOT_WEBHOOK'];
+
   for (const [key, value] of Object.entries(incoming)) {
     if (NEVER_EXPORT_FIELDS.includes(key) || !ALLOWED_CONFIG_KEYS.has(key)) continue;
+
+    if (URL_CONFIG_FIELDS.includes(key) && typeof value === 'string' && value.trim()) {
+      try {
+        validateEndpointUrl(value, key);
+      } catch {
+        // 忽略备份中的危险/非法 URL，避免恢复后触发非预期外联
+        continue;
+      }
+    }
 
     if (SECRET_FIELDS.includes(key)) {
       if (!includeSecrets) continue;
@@ -299,6 +330,11 @@ export async function handleImportBackup(request, env) {
     // 先在内存中规范化提醒规则并同步 legacy 提醒字段，避免逐条回写引发大量 KV 子请求
     const subsToWrite = incomingSubs.map((sub) => {
       const { reminderRules: inlineRules, reminderRulesSummary: _rs, ...rest } = sub;
+      const base = {
+        ...rest,
+        manageUrl: sanitizeOptionalUrl(rest.manageUrl),
+        cancelUrl: sanitizeOptionalUrl(rest.cancelUrl)
+      };
       let rules = Array.isArray(rulesMap[sub.id]) ? rulesMap[sub.id] : null;
       if (!rules && Array.isArray(inlineRules)) rules = inlineRules;
       if (rules !== null) {
@@ -307,14 +343,14 @@ export async function handleImportBackup(request, env) {
         importedRules += normalized.length;
         const legacy = remindersRepo.deriveLegacyFromRules(normalized);
         return {
-          ...rest,
+          ...base,
           reminderUnit: legacy.unit,
           reminderValue: legacy.value,
           reminderDays: legacy.unit === 'day' ? legacy.value : undefined,
           reminderHours: legacy.unit === 'hour' ? legacy.value : undefined
         };
       }
-      return rest;
+      return base;
     });
 
     const oldIdsBeforeReplace = mode === 'replace' ? await subRepo.listIds(env) : [];

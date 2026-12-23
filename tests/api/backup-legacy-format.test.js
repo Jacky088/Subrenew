@@ -78,3 +78,70 @@ describe('备份格式兼容', () => {
     expect(cfg.TIMEZONE).toBe('Asia/Tokyo');
   });
 });
+
+describe('备份恢复与导出的安全清洗', () => {
+  it('恢复时清洗订阅 manageUrl/cancelUrl，并忽略非法/危险配置 URL', async () => {
+    const cookie = await loginCookie();
+    const res = await app.request(
+      '/api/restore',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          mode: 'merge',
+          includeSecrets: true,
+          backup: {
+            format: 'subrenew-backup',
+            version: 1,
+            config: {
+              WEBHOOK_URL: 'http://169.254.169.254/latest/meta-data',
+              GOTIFY_SERVER_URL: 'https://user:pass@gotify.example/',
+              NTFY_SERVER: 'ftp://bad.example',
+              WEBSITE: 'not-allowed-key'
+            },
+            subscriptions: [
+              {
+                id: 'unsafe-link',
+                name: '危险链接订阅',
+                expiryDate: '2030-01-01T00:00:00.000Z',
+                isActive: true,
+                manageUrl: 'javascript:alert(1)',
+                cancelUrl: 'https://example.com/cancel'
+              }
+            ],
+            reminderRules: {}
+          }
+        })
+      },
+      env
+    );
+    expect(res.status).toBe(200);
+    const sub = await subRepo.getById(env, 'unsafe-link');
+    expect(sub.manageUrl).toBe('');
+    expect(sub.cancelUrl).toBe('https://example.com/cancel');
+    const cfg = await getConfig(env);
+    expect(cfg.WEBHOOK_URL).toBe('');
+    expect(cfg.GOTIFY_SERVER_URL).toBe('');
+    expect(cfg.NTFY_SERVER).not.toBe('ftp://bad.example');
+  });
+
+  it('默认导出会剥离 GOTIFY_SERVER_URL / NTFY_SERVER 中的凭据与查询密钥', async () => {
+    const cookie = await loginCookie();
+    await env.SUBSCRIPTIONS_KV.put(
+      'config',
+      JSON.stringify({
+        ADMIN_USERNAME: 'admin',
+        ADMIN_PASSWORD: 'test-password-123',
+        JWT_SECRET: 'legacy-test-secret',
+        GOTIFY_SERVER_URL: 'https://gotify.example/?token=gotify-secret#frag',
+        NTFY_SERVER: 'https://user:pass@ntfy.example/'
+      })
+    );
+    const res = await app.request('/api/backup?includeSecrets=0', { headers: { Cookie: cookie } }, env);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain('gotify-secret');
+    expect(text).not.toContain('user:pass');
+    expect(text).not.toContain('#frag');
+  });
+});

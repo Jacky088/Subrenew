@@ -76,6 +76,9 @@ describe('默认密码强制修改', () => {
 
     const dashRes = await app.request('/api/dashboard/stats', { headers: { Cookie: cookie } }, env);
     expect(dashRes.status).toBe(403);
+
+    const debugRes = await app.request('/debug', { headers: { Cookie: cookie } }, env);
+    expect(debugRes.status).toBe(403);
   });
 
   it('原始密码错误或缺失、弱密码/默认密码/不一致/与用户名相同均被拒绝', async () => {
@@ -169,6 +172,9 @@ describe('默认密码强制修改', () => {
 
     const adminRes = await app.request('/admin', { headers: { Cookie: newCookie } }, env);
     expect(adminRes.status).toBe(200);
+
+    const debugRes = await app.request('/debug', { headers: { Cookie: newCookie } }, env);
+    expect(debugRes.status).toBe(200);
 
     const changePageRes = await app.request('/admin/change-password', { headers: { Cookie: newCookie } }, env);
     expect(changePageRes.status).toBe(302);

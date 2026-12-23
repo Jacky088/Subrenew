@@ -339,4 +339,4 @@ async function handleUpdateConfig(request, env) {
   }
 }
 
-export { SECRET_FIELDS, handleGetConfig, handleUpdateConfig };
+export { SECRET_FIELDS, validateEndpointUrl, handleGetConfig, handleUpdateConfig };

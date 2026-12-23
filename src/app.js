@@ -19,7 +19,7 @@ import { Hono } from 'hono';
 import { handleApiRequest } from './api/router.js';
 import { handleAdminRequest, handleLoginPage } from './api/admin.js';
 import { handleDebug } from './api/debug.js';
-import { getUserFromRequest } from './api/handlers/auth.js';
+import { getUserFromRequest, isDefaultAdminPassword } from './api/handlers/auth.js';
 import { safeErrorMessage } from './api/utils.js';
 import { ensureMigrations } from './data/migrate.js';
 
@@ -48,6 +48,7 @@ app.use('*', async (c, next) => {
   c.res.headers.set('X-Content-Type-Options', 'nosniff');
   c.res.headers.set('X-Frame-Options', 'DENY');
   c.res.headers.set('Referrer-Policy', 'same-origin');
+  c.res.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   // 所有页面与 API 均不缓存，避免部署后浏览器/CDN 复用旧 HTML 与旧脚本
   c.res.headers.set('Cache-Control', 'no-store');
 });
@@ -82,12 +83,23 @@ app.get('/', async (c) => {
 // 路由：/debug（必须登录）
 // ─────────────────────────────────────────────────────────────
 app.all('/debug', async (c) => {
-  const { user } = await getUserFromRequest(c.req.raw, c.env);
+  const { user, config } = await getUserFromRequest(c.req.raw, c.env);
   if (!user) {
     return new Response('未授权访问', {
       status: 401,
       headers: { 'Content-Type': 'text/plain; charset=utf-8' }
     });
+  }
+  // 与后台/API 保持一致：仍在使用默认密码时禁止访问调试页
+  if (isDefaultAdminPassword(config)) {
+    return c.json(
+      {
+        success: false,
+        message: '请先修改默认管理员密码',
+        code: 'PASSWORD_CHANGE_REQUIRED'
+      },
+      403
+    );
   }
   return handleDebug(c.req.raw, c.env);
 });

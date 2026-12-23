@@ -12,6 +12,8 @@ describe('新功能 UI 集成', () => {
     expect(adminPage).toContain('id="cancelUrl"');
     expect(adminPage).toContain('暂停提醒至');
     expect(adminPage).toContain('subscription.manageUrl');
+    expect(adminPage).toContain('const isHttpLink = (value)');
+    expect(adminPage).toContain('safeManageUrl');
     expect(adminPage).toContain('linkHtml +');
     expect(adminPage).not.toContain('linksHtml');
   });
@@ -72,6 +74,24 @@ describe('新功能 UI 集成', () => {
     expect(sideIdx).toBeGreaterThan(adminIdx);
     expect(uiIdx).toBeGreaterThan(sideIdx);
     expect(tzIdx).toBeGreaterThan(uiIdx);
+  });
+
+  it('配置页使用顶部 Tab 分页并将保存按钮移到顶部标题栏', () => {
+    expect(configPage).toContain('class="config-tabs"');
+    expect(configPage).toContain('data-tab="general"');
+    expect(configPage).toContain('data-tab="notify"');
+    expect(configPage).toContain('data-tab="channels"');
+    expect(configPage).toContain('data-tab="backup"');
+    expect(configPage).toContain('data-panel="general"');
+    expect(configPage).toContain('data-panel="notify"');
+    expect(configPage).toContain('data-panel="channels"');
+    expect(configPage).toContain('data-panel="backup"');
+    expect(configPage).toContain('id="configTopSaveBtn"');
+    expect(configPage).toContain('form="configForm"');
+    expect(configPage).toContain('id="channelEmptyHint"');
+    expect(configPage).toContain('id="enabledChannelCount"');
+    expect(configPage).toContain('function activateTab');
+    expect((configPage.match(/<button type="submit"/g) || []).length).toBe(1);
   });
 
   it('系统配置页修改密码需要当前密码与两次新密码', () => {
